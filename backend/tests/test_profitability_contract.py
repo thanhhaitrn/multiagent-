@@ -1156,6 +1156,19 @@ def test_canonical_profitability_metrics_use_closed_average_basis():
     assert "trend" not in result
 
 
+def test_synthesis_has_exact_margin_with_only_its_two_compatible_operands():
+    payload = _profitability_payload()
+    facts = payload["retrieval_facts"]["profitability"]["facts"]
+    del facts[2:]
+    assert canonical_profitability_metrics(payload) == {}
+    ledger = synth_runner._canonical_profitability_metric_ledger(payload)
+    assert ledger["status"] == "partial"
+    assert set(ledger["metrics"]) == {"net_margin"}
+    assert ledger["metrics"]["net_margin"]["value"] == "17.66"
+    facts[1]["company"] = "Doanh nghiệp khác"
+    assert synth_runner._canonical_profitability_metric_ledger(payload) == {}
+
+
 def test_synth_payload_exposes_calculation_ledger_without_prebuilt_prose():
     worker_results = _profitability_payload_with_full_margin_history()
     payload = synth_runner._build_payload(

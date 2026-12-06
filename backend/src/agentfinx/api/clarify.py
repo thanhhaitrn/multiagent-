@@ -201,13 +201,13 @@ def rewrite_violations(question: str, history: list[str], rewrite: str) -> list[
     return problems
 
 
+def _has_span(text: str, span: str, field_name: str) -> bool:
+    # Time references keep their verbatim preservation contract.
+    return span in text or (field_name != "period" and span.casefold() in text.casefold())
+
+
 def resolution_violations(question: str, history: list[ContextTurn], result: ContextResolution,
                           report_context: ReportContext | None = None) -> list[str]:
-    def has_span(text: str, span: str, field_name: str) -> bool:
-        # Sentence capitalization is not a different metric/entity. Time
-        # references retain the existing verbatim preservation contract.
-        return span in text or (field_name != "period" and span.casefold() in text.casefold())
-
     fields = [getattr(result, name) for name in CONTEXT_FIELDS]
     has_claims = any(f.kept or f.changed for f in fields)
     if result.status != "resolved":
@@ -236,14 +236,14 @@ def resolution_violations(question: str, history: list[ContextTurn], result: Con
         for span in claims.kept:
             if span.source_run_id not in sources:
                 errors.append("unknown_source_run")
-            elif not span.text.strip() or not has_span(sources[span.source_run_id], span.text, field_name):
+            elif not span.text.strip() or not _has_span(sources[span.source_run_id], span.text, field_name):
                 errors.append(f"{field_name}_source_span_missing")
-            if not has_span(result.question, span.text, field_name):
+            if not _has_span(result.question, span.text, field_name):
                 errors.append(f"{field_name}_inherited_span_missing")
         for span in claims.changed:
-            if not span.strip() or not has_span(question, span, field_name):
+            if not span.strip() or not _has_span(question, span, field_name):
                 errors.append(f"{field_name}_change_not_from_user")
-            if not has_span(result.question, span, field_name):
+            if not _has_span(result.question, span, field_name):
                 errors.append(f"{field_name}_changed_span_missing")
     period_claims = [s.text for s in result.period.kept] + result.period.changed
     if any(not any(span in claim for claim in period_claims)
@@ -376,14 +376,12 @@ def clarify_question(
         # An explicit, unmodified standalone query inherits nothing. Discard
         # redundant annotations only when all their text is already in THIS
         # question. A claimed history-only term still fails the usual guard.
-        claims = [getattr(result, name) for name in CONTEXT_FIELDS]
         sources = {turn.run_id: (turn.effective_question, turn.clarification_question) for turn in turns}
-        user_spans = [text for claim in claims for text in claim.changed]
-        inherited = [span for claim in claims for span in claim.kept]
-        if (all(text.strip() and text in original for text in user_spans)
-                and all(span.text.strip() and span.text in original
-                        and any(span.text in source for source in sources.get(span.source_run_id, ()))
-                        for span in inherited)):
+        if (all(text.strip() and _has_span(original, text, name)
+                for name in CONTEXT_FIELDS for text in getattr(result, name).changed)
+                and all(span.text.strip() and _has_span(original, span.text, name)
+                        and any(_has_span(source, span.text, name) for source in sources.get(span.source_run_id, ()))
+                        for name in CONTEXT_FIELDS for span in getattr(result, name).kept)):
             result = result.model_copy(update={name: FieldResolution() for name in CONTEXT_FIELDS})
     if (result.status == "resolved" and any(t.clarification_question for t in turns)
             and _is_confirmation_reply(original)):

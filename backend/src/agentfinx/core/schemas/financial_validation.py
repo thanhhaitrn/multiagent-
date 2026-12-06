@@ -954,7 +954,16 @@ def _rounded_percent(value: Decimal) -> str:
     return format(value.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP), "f")
 
 
-def canonical_profitability_metrics(payload: Any) -> dict[str, Any]:
+def _net_margin_entry(value: Decimal) -> dict[str, Any]:
+    return {
+        "value": _rounded_percent(value),
+        "unit": "%",
+        "formula": "net_profit / net_revenue * 100",
+        "operand_keys": ["net_profit", "net_revenue"],
+    }
+
+
+def canonical_profitability_metrics(payload: Any, *, include_partial_margin: bool = False) -> dict[str, Any]:
     """Build canonical annual profitability context when operands bind uniquely.
 
     Required typed facts are current PAT and net revenue plus current/opening
@@ -1009,7 +1018,26 @@ def canonical_profitability_metrics(payload: Any) -> dict[str, Any]:
         ),
     }
     if any(selection is None for selection in selections.values()):
-        return {}
+        # A margin has just two operands. A missing balance sheet need not
+        # leave its arithmetic to the language model. Full-ledger callers
+        # still require every operand of ROA and ROE.
+        profit, revenue = selections["net_profit"], selections["net_revenue"]
+        if not include_partial_margin or profit is None or revenue is None or revenue[1] == 0:
+            return {}
+        pair = {"net_profit": profit, "net_revenue": revenue}
+        if not _profitability_facts_are_compatible(pair):
+            return {}
+        inputs = {key: _fact_snapshot(*selected) for key, selected in pair.items()}
+        with localcontext() as ctx:
+            ctx.prec = 50
+            margin = _net_margin_entry(profit[1] / revenue[1] * 100)
+        return {
+            "status": "partial",
+            "inputs": inputs,
+            "period": inputs["net_profit"].get("period", ""),
+            "amount_unit": inputs["net_profit"].get("unit", ""),
+            "metrics": {"net_margin": margin},
+        }
 
     selected = {
         key: selection
@@ -1478,12 +1506,7 @@ def canonical_profitability_metrics(payload: Any) -> dict[str, Any]:
     )
     amount_unit = inputs["net_profit"].get("unit", "")
     metrics = {
-        "net_margin": {
-            "value": _rounded_percent(net_margin),
-            "unit": "%",
-            "formula": "net_profit / net_revenue * 100",
-            "operand_keys": ["net_profit", "net_revenue"],
-        },
+        "net_margin": _net_margin_entry(net_margin),
         "roa": {
             "value": _rounded_percent(roa),
             "unit": "%",

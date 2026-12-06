@@ -167,7 +167,7 @@ def test_verbatim_standalone_discards_only_annotations_present_in_the_current_qu
     question = "Hàng tồn kho của công ty mẹ tại ngày 31/12/2024 là bao nhiêu?"
     history = [ContextTurn(run_id="prior", effective_question="Vốn chủ sở hữu của công ty mẹ tại ngày 31/12/2024?")]
     candidate = standalone(question) | {
-        "metric": {"changed": ["Hàng tồn kho"]},
+        "metric": {"changed": ["hàng tồn kho"]},
         "period": {"kept": [{"text": "31/12/2024", "source_run_id": "prior"}]},
     }
     actual = clarify_question(question, history, rewrite=fixed(candidate))

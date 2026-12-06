@@ -200,8 +200,8 @@ def _canonical_profitability_metric_ledger(
     paths and other verbose provenance remain available in ``retrieval_facts``.
     """
 
-    calculation = canonical_profitability_metrics(worker_results_payload)
-    if calculation.get("status") != "complete":
+    calculation = canonical_profitability_metrics(worker_results_payload, include_partial_margin=True)
+    if not calculation:
         return {}
 
     compact_inputs: Dict[str, Dict[str, Any]] = {}
@@ -226,7 +226,7 @@ def _canonical_profitability_metric_ledger(
             compact_inputs[str(key)] = item
 
     return {
-        "status": "complete",
+        "status": calculation["status"],
         "scope": calculation.get("scope", ""),
         "period": calculation.get("period", ""),
         "amount_unit": calculation.get("amount_unit", ""),
@@ -2668,6 +2668,9 @@ def _synth_system_instruction(state: dict, profile: Dict[str, Any]) -> str:
               Hãy dùng chúng để kiểm tra lựa chọn fact, toán hạng, công thức,
               basis và provenance; chính bạn vẫn sở hữu toàn bộ nội dung và
               cách diễn đạt câu trả lời cuối cùng.
+            - Với tỷ lệ đã tính trong canonical_financial_metrics, dùng giá trị
+              Decimal đã cung cấp với đơn vị tương ứng. Giữ hai chữ số thập
+              phân cho biên lợi nhuận. Chỉ làm tròn ở kết quả cuối cùng.
             """
     )
 
