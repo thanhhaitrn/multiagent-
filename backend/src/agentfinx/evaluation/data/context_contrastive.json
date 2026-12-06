@@ -8,6 +8,11 @@
     ]
   },
   {
+    "id": "one-metric-two-periods",
+    "history": [{"run_id": "inventory-close", "effective_question": "Hàng tồn kho của công ty mẹ tại ngày 31/12/2024 là bao nhiêu đồng?"}],
+    "steps": [{"question": "Còn đầu năm là bao nhiêu và đến cuối năm đã thay đổi bao nhiêu đồng?", "expected": "resolved", "must_include": ["tồn kho", "công ty mẹ", "đầu năm", "cuối năm", "đồng"], "must_not_include": ["tổng tài sản"]}]
+  },
+  {
     "id": "explicit-metric-change",
     "history": [{"run_id": "prior", "effective_question": "Vốn chủ sở hữu cuối năm là bao nhiêu?"}],
     "steps": [{"question": "Còn doanh thu thì sao?", "expected": "resolved", "must_include": ["doanh thu", "cuối năm"], "must_not_include": ["Vốn chủ sở hữu"]}]

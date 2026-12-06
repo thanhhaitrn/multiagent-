@@ -104,6 +104,7 @@ QUY TẮC QUERY:
 - Không gộp nhiều khoản mục trong cùng một query.
 - Với 3 báo cáo chính, ưu tiên keyword có trong allowed_keywords_json.
 - Nếu user/planner cần nhiều biến đầu vào, tạo nhiều evidence item.
+- Nếu hỏi tỷ số hoặc các khoản dùng để tính tỷ số, lấy riêng từng dòng của công thức. Hệ số thanh toán hiện hành = "tài sản ngắn hạn" / "nợ ngắn hạn". Dùng đúng hai query trong dấu nháy trên bảng cân đối. "Tổng cộng tài sản" gồm cả tài sản dài hạn, còn "các khoản phải trả ngắn hạn" chỉ là một phần của nợ ngắn hạn.
 - Với easy/medium, note_ref đi kèm line fact chỉ là tham chiếu nguồn; không tạo query thuyết minh chỉ vì có note_ref.
 - Dùng "PHẦN ĐẦU BÁO CÁO TÀI CHÍNH" khi user hỏi thông tin không phải line-item/bảng số liệu BCTC như thông tin công ty, địa chỉ/trụ sở, hoạt động kinh doanh, giấy đăng ký doanh nghiệp, chuẩn mực/chế độ kế toán áp dụng, công ty/đơn vị kiểm toán, báo cáo Ban Tổng Giám đốc, HĐQT/Ban TGĐ/Ban kiểm soát, kế toán trưởng, báo cáo kiểm toán/soát xét, ý kiến/kết luận, vấn đề cần nhấn mạnh, người ký/ngày ký.
 - Chỉ dùng bảng thuyết minh khi chính user/planner yêu cầu thuyết minh/chính sách/chi tiết khoản mục và router tạo evidence item table="THUYẾT MINH BÁO CÁO TÀI CHÍNH".

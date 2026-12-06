@@ -19,7 +19,7 @@ from langchain_core.exceptions import OutputParserException
 
 from agentfinx.core.config.time_references import time_reference_spans
 from agentfinx.core.schemas.chat_context import (CONTEXT_CONTRACT_VERSION, CONTEXT_FIELDS,
-                                  ContextResolution, ContextTurn, ReportContext, InheritedSpan)
+                                  ContextResolution, ContextTurn, FieldResolution, ReportContext, InheritedSpan)
 
 logger = logging.getLogger("agentfinx.web.clarify")
 MAX_TURNS = 10
@@ -43,7 +43,18 @@ Trả ContextResolution với trạng thái rõ ràng:
 - standalone: câu hiện tại tự đủ nghĩa; question phải GIỐNG NGUYÊN VĂN câu hiện tại.
   Không đòi nhắc lại công ty/kỳ nếu câu hỏi vốn hợp lệ trên báo cáo đang mở.
   Không ép câu độc lập kế thừa chỉ tiêu, năm, đơn vị hoặc tác vụ từ lịch sử.
+  "Dựa vào báo cáo này" trỏ tới báo cáo đang mở. Nếu yêu cầu đã nêu rõ,
+  trả standalone kể cả khi đây là lời xin tư vấn, dự báo hay dữ liệu ngoài báo cáo.
+  Bộ làm rõ chỉ xác định ý hỏi; tầng trả lời chịu trách nhiệm nêu giới hạn.
+  Ví dụ "Theo báo cáo này tôi có nên giữ cổ phiếu ABC không?" => standalone,
+  question nguyên văn. Thông tin khẩu vị rủi ro, giá giao dịch và khả năng đưa
+  ra khuyến nghị không phải điều kiện để xác định người dùng đang hỏi gì.
 - resolved: câu tiếp nối đã được làm rõ thành một câu hỏi độc lập.
+- Khi lượt vừa trả lời chỉ hỏi một chỉ tiêu cho một đối tượng, câu tiếp nối
+  chỉ thêm kỳ, hỏi số dư hoặc mức biến động kế thừa chỉ tiêu và đối tượng đó.
+  Hai mốc được hỏi cùng lúc để so sánh là hai đầu vào, không phải hai lựa chọn.
+  Trả resolved ngay, giữ các cụm chỉ tiêu/đối tượng từ câu nguồn và mọi mốc
+  thời gian người dùng vừa nêu; không yêu cầu xác nhận lại chủ đề duy nhất.
 - needs_clarification: nhiều đối tượng/kỳ khả dĩ, không thể chọn; điền
   clarification_question ngắn gọn để người dùng nêu rõ chỉ tiêu/kỳ. question để rỗng.
 - failed: không xử lý được; question và clarification_question để rỗng.
@@ -106,6 +117,14 @@ operation, scope), không đặt trực tiếp ở cấp ngoài cùng.
 Đặc biệt, kept là danh sách OBJECT: [{"source_run_id":"run_id thực tế trong history",
 "text":"cụm nguyên văn được kế thừa"}], KHÔNG phải danh sách chuỗi ["cụm từ"].
 changed mới là danh sách chuỗi lấy từ câu người dùng hiện tại.
+Ví dụ: lượt r7 hỏi "Hàng tồn kho của công ty mẹ tại ngày 30/09/2024 là bao nhiêu?".
+Câu mới "Còn đầu quý là bao nhiêu và chênh lệch đến cuối quý bao nhiêu đồng?"
+được viết thành "Hàng tồn kho của công ty mẹ đầu quý là bao nhiêu và chênh lệch
+đến cuối quý bao nhiêu đồng?". metric.kept=[{"source_run_id":"r7","text":"Hàng tồn kho"}],
+entity.kept=[{"source_run_id":"r7","text":"công ty mẹ"}], period.kept=[] và
+period.changed=["đầu quý","cuối quý"]. Không khai báo kept cho từ xuất hiện trong
+snapshot nhưng không có trong câu hiệu lực. Ghi đủ hai mốc trong period.changed
+khi cả hai được nêu trong câu hiện tại.
 """
 
 
@@ -285,7 +304,23 @@ def _default_rewriter(question: str, history: list[ContextTurn], *,
             # specific proposal it confirmed instead of a repeated reset question.
             continue
         model_history.append(turn)
-    data = {"history": [turn.model_dump() for turn in model_history], "question": question}
+    # Only a user's effective question and a pending clarification can
+    # supply verbatim spans. Parser slot labels (e.g. "lookup"), digests
+    # and internal company aliases are not words the user has said.
+    history_data = []
+    for turn in model_history:
+        item = turn.model_dump(include={"run_id", "effective_question", "clarification_question"})
+        # Keep multiple topics visible when a broad earlier question had more
+        # than one subject, without exposing internal aliases as span sources.
+        topics = {
+            slots["metric"] for entry in turn.snapshot.get("requirements", [])
+            for slots in [entry.get("parsed_query_slots", {}), *entry.get("operands", [])]
+            if slots.get("metric")
+        }
+        if len(topics) > 1:
+            item["snapshot_topic_hints"] = sorted(topics)
+        history_data.append(item)
+    data = {"history": history_data, "question": question, "time_spans_in_current_question": time_reference_spans(question)}
     if report_context is not None:
         data["selected_report"] = report_context.model_dump(exclude_none=True)
     # invoke_prompt has automatic model retries after schema errors; this
@@ -318,6 +353,38 @@ def clarify_question(
         # Do not persist raw provider/account data or echo it to the browser.
         logger.warning("context resolver invocation failed")
         return Clarification("", "failed", "provider_error", **common)
+    if result.status == "resolved" and result.question == original:
+        # A provider sometimes identifies the antecedent precisely but echoes
+        # the period-only follow-up as its rewrite. Render its declared subject
+        # only for a single lookup from the immediately preceding answered turn.
+        last = turns[-1]
+        requirements = last.snapshot.get("requirements", [])
+        slots = requirements[0].get("parsed_query_slots", {}) if len(requirements) == 1 else {}
+        periods = time_reference_spans(original)
+        if (not last.clarification_question and not last.snapshot.get("truncated")
+                and slots.get("operation") == "lookup" and slots.get("metric") and periods
+                and re.fullmatch(r"(?:còn|thế|vậy|vào|từ|ở|tại|so với)?\s*", original[:original.index(periods[0])], re.I)
+                and len(result.metric.kept) == 1 and not result.metric.changed
+                and all(not field.changed and len(field.kept) <= 1 for field in (result.entity, result.scope))):
+            subject = [span for field in (result.metric, result.entity, result.scope) for span in field.kept]
+            if all(span.source_run_id == last.run_id and span.text.casefold() in last.effective_question.casefold()
+                   for span in subject):
+                labels = list(dict.fromkeys(span.text for span in subject if span.text.casefold() not in original.casefold()))
+                if labels:
+                    result = result.model_copy(update={"question": f"Về {', '.join(labels)}, {original}"})
+    if result.status == "standalone" and result.question == original and not result.clarification_question:
+        # An explicit, unmodified standalone query inherits nothing. Discard
+        # redundant annotations only when all their text is already in THIS
+        # question. A claimed history-only term still fails the usual guard.
+        claims = [getattr(result, name) for name in CONTEXT_FIELDS]
+        sources = {turn.run_id: (turn.effective_question, turn.clarification_question) for turn in turns}
+        user_spans = [text for claim in claims for text in claim.changed]
+        inherited = [span for claim in claims for span in claim.kept]
+        if (all(text.strip() and text in original for text in user_spans)
+                and all(span.text.strip() and span.text in original
+                        and any(span.text in source for source in sources.get(span.source_run_id, ()))
+                        for span in inherited)):
+            result = result.model_copy(update={name: FieldResolution() for name in CONTEXT_FIELDS})
     if (result.status == "resolved" and any(t.clarification_question for t in turns)
             and _is_confirmation_reply(original)):
         # A confirmed lookup is not another question addressed to the user.

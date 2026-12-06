@@ -45,6 +45,22 @@ def test_equity_opening_followup_is_resolved():
     assert result.history_run_ids == ("prior",)
 
 
+def test_period_followup_renders_a_grounded_single_subject_when_provider_echoes_user():
+    question = "Còn đầu năm là bao nhiêu và thay đổi đến cuối năm bao nhiêu đồng?"
+    turn = ContextTurn(run_id="prior", effective_question="Vốn chủ sở hữu của công ty mẹ cuối năm là bao nhiêu đồng?",
+                       snapshot={"requirements": [{"parsed_query_slots": {"metric": "vốn chủ sở hữu", "operation": "lookup"}}]})
+    response = resolved(question=question)
+    response["entity"] = {"kept": [{"source_run_id": "prior", "text": "công ty mẹ"}]}
+    response["period"]["changed"] = ["đầu năm", "cuối năm"]
+    actual = clarify_question(question, [turn], rewrite=fixed(response))
+    assert actual.status == "resolved" and actual.question.endswith(question)
+    assert "Vốn chủ sở hữu" in actual.question and "công ty mẹ" in actual.question
+    # A pending clarification or multiple antecedents cannot be rendered this way.
+    for ambiguous in (turn.model_copy(update={"clarification_question": "Chỉ tiêu nào?"}),
+                      turn.model_copy(update={"snapshot": {"requirements": [{}, {}]}})):
+        assert not clarify_question(question, [ambiguous], rewrite=fixed(response)).can_continue
+
+
 def test_provider_schema_requires_nested_fields_and_has_no_defaults():
     schema = _provider_schema()
     assert set(schema["required"]) == set(schema["properties"])
@@ -145,6 +161,21 @@ def test_standalone_is_explicit_and_verbatim_even_when_topic_changes():
     assert result.status == "standalone" and result.question == question
     bad = clarify_question(question, HISTORY, rewrite=fixed(standalone("Vốn chủ sở hữu năm 2025?")))
     assert bad.status == "failed" and "standalone_changed" in bad.diagnostics
+
+
+def test_verbatim_standalone_discards_only_annotations_present_in_the_current_question():
+    question = "Hàng tồn kho của công ty mẹ tại ngày 31/12/2024 là bao nhiêu?"
+    history = [ContextTurn(run_id="prior", effective_question="Vốn chủ sở hữu của công ty mẹ tại ngày 31/12/2024?")]
+    candidate = standalone(question) | {
+        "metric": {"changed": ["Hàng tồn kho"]},
+        "period": {"kept": [{"text": "31/12/2024", "source_run_id": "prior"}]},
+    }
+    actual = clarify_question(question, history, rewrite=fixed(candidate))
+    assert actual.status == "standalone" and actual.question == question
+    assert actual.resolution["period"] == actual.resolution["metric"] == {"kept": [], "changed": []}
+    candidate["metric"] = {"kept": [{"text": "Vốn chủ sở hữu", "source_run_id": "prior"}]}
+    rejected = clarify_question(question, history, rewrite=fixed(candidate))
+    assert not rejected.can_continue and "unexpected_claims" in rejected.diagnostics
 
 
 @pytest.mark.parametrize("bad_question,diagnostic", [
