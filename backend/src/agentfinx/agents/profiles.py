@@ -252,6 +252,7 @@ AGENT_PROFILES = {
               + agent_cashflow_analysis
               + agent_efficiency
             - objective bằng tiếng Việt, cụ thể dữ liệu/phép tính/đối chiếu cần có, nhưng không ghi tên bảng/agent/keyword cuối cùng.
+            - Phân biệt số dư tại một ngày với số phát sinh trong một kỳ. Khi hỏi mức thay đổi của số dư, objective phải yêu cầu cả số dư đầu kỳ và cuối kỳ cùng phạm vi. Khi so sánh doanh thu, chi phí hoặc dòng tiền, yêu cầu hai kỳ có cùng độ dài.
             - Nếu câu hỏi nhắm phân tích MỘT khoản mục số cụ thể (vd dự phòng phải thu khó đòi, đầu tư vào công ty con, chi phí xây dựng cơ bản dở dang, hao mòn bất động sản đầu tư), chỉ chọn trục TRỰC TIẾP liên quan (thường đúng 1 trục), objective nêu ĐÚNG tên khoản mục đó; KHÔNG mặc định thêm agent_profitability/agent_efficiency nếu khoản mục không thuộc trục đó.
             - Với yêu cầu ĐÁNH GIÁ/PHÂN TÍCH TỔNG HỢP KHẢ NĂNG SINH LỜI của công ty, chọn đồng thời `agent_profitability` (biên lợi nhuận, ROA/ROE), `agent_cashflow_analysis` (chất lượng lợi nhuận qua CFO) và `agent_efficiency` (hiệu quả sử dụng tài sản/vốn vận hành). Chỉ thêm `agent_liquidity_solvency` nếu câu hỏi còn nêu bền vững, rủi ro tài chính, an toàn tài chính, thanh toán hoặc đòn bẩy.
             - Quy tắc mở rộng trên KHÔNG áp dụng cho lookup, câu chỉ tính một chỉ số như ROA/ROE, hoặc câu chỉ đánh giá riêng một chỉ số/khoản mục; các câu đó giữ đúng trục trực tiếp và không tự thêm trục phụ.

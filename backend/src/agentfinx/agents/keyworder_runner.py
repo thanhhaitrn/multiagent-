@@ -3121,8 +3121,15 @@ def _router_system_instruction(planner_plan: dict, default_instruction: str) -> 
         and not _is_followup_mode(planner_plan)
         and not bool(planner_plan.get("need_web", False))
     ):
-        return COMPACT_ROUTER_SYSTEM_INSTRUCTION
-    return default_instruction
+        default_instruction = COMPACT_ROUTER_SYSTEM_INSTRUCTION
+    return default_instruction + """
+
+    Chọn đúng vai trò và kỳ của từng số liệu:
+    - Dùng đúng tên dòng trong báo cáo. "Bao nhiêu", "số dư" và "giá trị" không yêu cầu thêm chữ "tổng" trước tên chỉ tiêu. Giữ "tổng" khi chính tên dòng hoặc phạm vi người dùng yêu cầu có nghĩa tổng hợp.
+    - "Vay" và "nợ vay" là vốn đi vay, thuộc nợ phải trả. "Cho vay" là tài sản phải thu. "Tiền thu từ đi vay" và "tiền trả nợ gốc vay" là hai dòng lưu chuyển tiền trong kỳ. Chọn dòng đúng chiều nghĩa, cả khi từ khóa của dòng khác gần giống hơn.
+    - Với mức tăng, giảm hoặc chênh lệch của một số dư (tài sản, nợ, vốn chủ sở hữu), lấy hai số của cùng dòng tại ngày đầu kỳ và cuối kỳ bằng hai query có mốc riêng. Với chỉ tiêu kết quả kinh doanh hoặc dòng tiền, dùng số phát sinh trong kỳ và kỳ so sánh khi được hỏi.
+    - Với tỷ lệ giữa hai dòng tài sản cố định, truy riêng nguyên giá và hao mòn lũy kế của cùng loại tài sản, tại cùng ngày. Tôn trọng việc báo cáo trình bày hao mòn trong ngoặc, dùng độ lớn khi tính tỷ lệ hao mòn.
+    """
 
 
 def run_router(state: dict) -> dict:
