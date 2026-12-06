@@ -15,6 +15,7 @@ import re
 import unicodedata
 from typing import Any
 
+from agentfinx.agents.line_item_matcher import direct_line_item_match
 from agentfinx.core.config.allowed_keywords import (
     iter_keyword_table_pairs,
     keyword_vocabulary_version,
@@ -1172,10 +1173,21 @@ _SECTION_METRIC_BY_KEY = {
 }
 
 
-def _section_metric_from_query(query: str) -> str:
-    """Preserve a specific requested statement total before broad synonyms."""
-
-    return _SECTION_METRIC_BY_KEY.get(query_section_total_key(query), "")
+def _direct_section_key(query: str, metric: str) -> str:
+    # In a direct amount lookup the printed section name (e.g. “tài sản
+    # dài hạn”) denotes its total even when the question omits “tổng”.
+    key = query_section_total_key(f"tổng {metric}")
+    if not key:
+        return ""
+    subject = re.sub(
+        r"^(?:trong|theo) (?:bao cao|bctc|bang can doi)\b[^,;:]*[,;:]\s*",
+        "",
+        _ascii_text(query),
+    )
+    direct = direct_line_item_match(subject, selected_tables=(TABLE_BS,))
+    if direct and _ascii_text(direct["canonical"]) == _ascii_text(metric):
+        return key
+    return ""
 
 
 def _entity_from_query(query: str, metric: str) -> str:
@@ -1991,15 +2003,14 @@ def _parse_query_slots_cached(
     text = _ascii_text(raw)
     operation = _operation_from_query(raw)
     policy_topic_override, policy_metric = _policy_query_contract(raw)
-    metric = (
-        policy_metric
-        or (
-            _section_metric_from_query(raw)
-            if operation not in {"ratio", "share"}
-            else ""
-        )
-        or _metric_from_query(raw)
+    section_key = (
+        "" if operation in {"ratio", "share"} else query_section_total_key(raw)
     )
+    metric = (
+        policy_metric or _SECTION_METRIC_BY_KEY.get(section_key) or _metric_from_query(raw)
+    )
+    if not section_key and operation == "lookup" and not policy_metric:
+        section_key = _direct_section_key(raw, metric)
     entity = (
         _policy_entity_from_query(raw, metric)
         if policy_topic_override
@@ -2109,7 +2120,7 @@ def _parse_query_slots_cached(
     # the otherwise useful bare-total heuristic.
     for governance_role in _GOVERNANCE_ROLE_MARKERS:
         aggregation_text = aggregation_text.replace(governance_role, " ")
-    if re.search(r"\b(?:tong|toan bo|total)\b", aggregation_text):
+    if section_key or re.search(r"\b(?:tong|toan bo|total)\b", aggregation_text):
         aggregation = "total"
     elif operation == "list":
         aggregation = "list"
@@ -2145,11 +2156,7 @@ def _parse_query_slots_cached(
         geography=semantic_dimensions.geography,
         policy_topic=policy_topic,
         period_labels=period_labels,
-        section_key=(
-            ""
-            if operation in {"ratio", "share"}
-            else query_section_total_key(raw)
-        ),
+        section_key=section_key,
     )
 
 

@@ -78,6 +78,48 @@ def _statement_fact(
     )
 
 
+def test_named_report_lookup_resolves_balance_sheet_section_and_date():
+    total = _statement_fact(
+        fact_id="section",
+        item_code="200",
+        item_name="Tổng tài sản dài hạn",
+        value="940",
+        aggregation_level="total",
+        section_key="ts_dai_han",
+    )
+    component = _statement_fact(
+        fact_id="component",
+        item_code="260",
+        item_name="Tài sản dài hạn khác",
+        value="10",
+        aggregation_level="component",
+        section_key="",
+    )
+    prior = {
+        **total[1],
+        "fact_id": "section-prior",
+        "item_name": "Tổng tài sản dài hạn | 31/12/2024",
+        "period_label": "31/12/2024",
+        "column_label": "31/12/2024",
+        "raw_value": "500",
+        "normalized_value": "500",
+        "parsed_value": "500",
+    }
+    collection = StructuredBalanceCollection(
+        [(prior["item_name"], prior), component, total]
+    )
+    query = (
+        "Theo báo cáo tài chính của Công ty kiểm thử, "
+        "tài sản dài hạn tại 31/12/2025 là bao nhiêu?"
+    )
+
+    result = get_related_info("tài sản dài hạn", TABLE_BS, collection, intent=query)
+
+    assert [meta["fact_id"] for meta in result["metadatas"]] == ["section"]
+    assert collection.query_calls == 0
+    assert parse_query_slots(query.replace("dài hạn", "dài hạn khác")).section_key == ""
+
+
 def test_debt_equity_operands_retrieve_code_300_and_400_before_binding():
     query = (
         "Tính hệ số nợ trên vốn chủ sở hữu (D/E) của Công ty "
