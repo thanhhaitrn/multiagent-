@@ -38,6 +38,19 @@ def fixed(value):
     return lambda _question, _history: copy.deepcopy(value)
 
 
+def test_echoed_named_metric_followup_retains_declared_entity_and_period():
+    turn = ContextTurn(run_id="prior", effective_question="Đánh giá biên lợi nhuận và hệ số thanh toán hiện hành của công ty mẹ năm 2025.")
+    question = "Các khoản dùng để tính hệ số thanh toán hiện hành đó là bao nhiêu đồng?"
+    response = {"status": "resolved", "question": question,
+                "metric": {"kept": [{"source_run_id": "prior", "text": "hệ số thanh toán hiện hành"}]},
+                "period": {"kept": [{"source_run_id": "prior", "text": "năm 2025"}]},
+                "entity": {"kept": [{"source_run_id": "prior", "text": "công ty mẹ"}]}}
+    actual = clarify_question(question, [turn], rewrite=fixed(response))
+    assert actual.status == "resolved" and "công ty mẹ" in actual.question and "năm 2025" in actual.question
+    response["period"]["kept"][0]["text"] = "năm 2026"
+    assert not clarify_question(question, [turn], rewrite=fixed(response)).can_continue
+
+
 def test_equity_opening_followup_is_resolved():
     result = clarify_question(FOLLOWUP, HISTORY, rewrite=fixed(resolved()))
     assert result.can_continue and result.rewritten and result.question == EFFECTIVE

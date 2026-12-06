@@ -377,6 +377,23 @@ def clarify_question(
                 labels = list(dict.fromkeys(span.text for span in subject if span.text.casefold() not in original.casefold()))
                 if labels:
                     result = result.model_copy(update={"question": f"Về {', '.join(labels)}, {original}"})
+        # A named metric followed by a demonstrative can point back to one
+        # prior question even when that question also discussed other metrics.
+        # Complete an echoed rewrite only with the provider's declared spans.
+        if (result.question == original and not last.clarification_question and not periods
+                and len(result.metric.kept) == 1 and not result.operation.kept
+                and all(not getattr(result, name).changed for name in CONTEXT_FIELDS)
+                and all(len(getattr(result, name).kept) <= 1 for name in ("entity", "period", "scope"))):
+            metric = result.metric.kept[0]
+            demonstrative = re.escape(metric.text) + r"\s+(?:đó|này)\s+(?:là\s+)?(?:bao nhiêu|gồm những gì)"
+            if re.search(demonstrative + r"(?:\s+(?:đồng|vnd|lần))?\s*[?!.]?\s*$", original, re.I):
+                spans = [span for name in ("metric", "entity", "period", "scope")
+                         for span in getattr(result, name).kept]
+                if all(span.source_run_id == last.run_id and span.text.strip()
+                       and span.text in last.effective_question for span in spans):
+                    missing = list(dict.fromkeys(span.text for span in spans if span.text not in original))
+                    if missing:
+                        result = result.model_copy(update={"question": f"Về {', '.join(missing)}, {original}"})
     if result.status == "standalone" and result.question == original and not result.clarification_question:
         # An explicit, unmodified standalone query inherits nothing. Discard
         # redundant annotations only when all their text is already in THIS
