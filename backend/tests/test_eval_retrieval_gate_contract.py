@@ -1,6 +1,9 @@
 import json
 import subprocess
+from contextlib import nullcontext
+from hashlib import sha256
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -81,6 +84,28 @@ def test_cli_defaults_to_contract_only_without_untracked_predictions_report():
 
     metadata, _records = load_factual_contract_records(args.facts_contract)
     assert metadata["seed_file"] == "dau_tu_APEC_ragas_seed.json"
+
+
+def test_cli_writes_hash_of_resolved_contract_outside_backend(tmp_path, monkeypatch):
+    from agentfinx.evaluation import recall
+
+    monkeypatch.chdir(tmp_path)
+    dataset = SimpleNamespace(dataset_id="apec")
+    monkeypatch.setattr("agentfinx.datasets.registry.get_dataset", lambda _: dataset)
+    monkeypatch.setattr("agentfinx.datasets.locks.dataset_lock", lambda _: nullcontext())
+    monkeypatch.setattr("agentfinx.workflow.pipeline.ensure_built", lambda _: (dataset, None, None))
+    monkeypatch.setattr("agentfinx.agents.tools.tools.get_related_info", lambda **_: {})
+    monkeypatch.setattr("agentfinx.datasets.kb.sqlite_repo.read_kb_manifest", lambda _: {})
+    monkeypatch.setattr(recall, "git_worktree_provenance", lambda: {
+        "git_revision": "test", "worktree_dirty": False, "worktree_diff_sha256": "",
+        "code_sha256": "", "untracked_files_n": 0, "error": "",
+    })
+    report_path = tmp_path / "recall.json"
+    assert recall.main(["--ids", "211", "--json-out", str(report_path)]) == 1
+
+    report = json.loads(report_path.read_text(encoding="utf-8"))
+    contract = Path(report["metadata"]["contract"]["path"])
+    assert report["metadata"]["fingerprints"]["facts_contract_sha256"] == sha256(contract.read_bytes()).hexdigest()
 
 
 def test_official_gate_prepares_from_contract_alone(tmp_path: Path):

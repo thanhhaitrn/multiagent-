@@ -1,5 +1,7 @@
 {
   "schema_version": 2,
+  "contract_revision": "2026-12-06-source-review",
+  "source_pdf_sha256": "b79f023977e734ed155566d624996608fcb953d4a64d4329992cf16c45d87d94",
   "dataset_id": "apec",
   "seed_file": "dau_tu_APEC_ragas_seed.json",
   "seed_range": "q211-250",
@@ -44,7 +46,7 @@
       "id": 220,
       "question": "Doanh thu gộp từ bất động sản giữ để bán trong năm hiện tại là bao nhiêu VND?",
       "expected_facts": [
-        {"entity": "Công ty Cổ phần Đầu tư Châu Á – Thái Bình Dương", "metric": "Doanh thu bán bất động sản", "period": "năm hiện tại", "value": "187.743.704.036", "unit": "VND", "reference": "V.1"}
+        {"entity": "Công ty Cổ phần Đầu tư Châu Á – Thái Bình Dương", "metric": "Doanh thu bán bất động sản", "period": "năm hiện tại", "value": "187.743.704.036", "unit": "VND", "reference": "VI.1"}
       ]
     },
     {
@@ -58,82 +60,82 @@
       "id": 222,
       "question": "So sánh doanh thu từ bán hàng hóa năm hiện tại và năm trước.",
       "expected_facts": [
-        {"entity": "Công ty Cổ phần Đầu tư Châu Á – Thái Bình Dương", "metric": "Doanh thu bán hàng hóa", "period": "năm hiện tại", "value": "16.668.489.482", "unit": "VND", "reference": "V.1"},
-        {"entity": "Công ty Cổ phần Đầu tư Châu Á – Thái Bình Dương", "metric": "Doanh thu bán hàng hóa", "period": "năm trước", "value": "10.481.414.367", "unit": "VND", "reference": "V.1"}
+        {"entity": "Công ty Cổ phần Đầu tư Châu Á – Thái Bình Dương", "metric": "Doanh thu bán hàng hóa", "period": "năm hiện tại", "value": "16.668.489.482", "unit": "VND", "reference": "VI.1"},
+        {"entity": "Công ty Cổ phần Đầu tư Châu Á – Thái Bình Dương", "metric": "Doanh thu bán hàng hóa", "period": "năm trước", "value": "10.481.414.367", "unit": "VND", "reference": "VI.1"}
       ]
     },
     {
       "id": 227,
       "question": "Tổng giá vốn hàng bán năm hiện tại là bao nhiêu VND?",
       "expected_facts": [
-        {"entity": "Công ty Cổ phần Đầu tư Châu Á – Thái Bình Dương", "metric": "Giá vốn hàng bán", "period": "năm hiện tại", "value": "133.703.128.164", "unit": "VND", "reference": "V.3"}
+        {"entity": "Công ty Cổ phần Đầu tư Châu Á – Thái Bình Dương", "metric": "Giá vốn hàng bán", "period": "năm hiện tại", "value": "133.703.128.164", "unit": "VND", "reference": "VI.3"}
       ]
     },
     {
       "id": 228,
       "question": "Doanh thu hoạt động tài chính năm hiện tại là bao nhiêu VND?",
       "expected_facts": [
-        {"entity": "Công ty Cổ phần Đầu tư Châu Á – Thái Bình Dương", "metric": "Doanh thu hoạt động tài chính", "period": "năm hiện tại", "value": "17.648.145.868", "unit": "VND", "reference": "V.4", "reference_aliases": ["VI.4"]}
+        {"entity": "Công ty Cổ phần Đầu tư Châu Á – Thái Bình Dương", "metric": "Doanh thu hoạt động tài chính", "period": "năm hiện tại", "value": "17.648.145.868", "unit": "VND", "reference": "VI.4"}
       ]
     },
     {
       "id": 230,
       "question": "So sánh lãi cho vay năm hiện tại và năm trước. Sự thay đổi là bao nhiêu?",
       "expected_facts": [
-        {"entity": "Công ty Cổ phần Đầu tư Châu Á – Thái Bình Dương", "metric": "Lãi cho vay", "period": "năm hiện tại", "value": "14.592.618.979", "unit": "VND", "reference": "V.4"},
-        {"entity": "Công ty Cổ phần Đầu tư Châu Á – Thái Bình Dương", "metric": "Lãi cho vay", "period": "năm trước", "value": "26.030.112.902", "unit": "VND", "reference": "V.4"}
+        {"entity": "Công ty Cổ phần Đầu tư Châu Á – Thái Bình Dương", "metric": "Lãi tiền gửi ngân hàng, Lãi cho vay", "period": "năm hiện tại", "value": "14.592.618.979", "unit": "VND", "reference": "VI.4"},
+        {"entity": "Công ty Cổ phần Đầu tư Châu Á – Thái Bình Dương", "metric": "Lãi tiền gửi ngân hàng, Lãi cho vay", "period": "năm trước", "value": "26.030.112.902", "unit": "VND", "reference": "VI.4"}
       ]
     },
     {
       "id": 235,
       "question": "Tổng chi phí tài chính năm hiện tại là bao nhiêu VND?",
       "expected_facts": [
-        {"entity": "Công ty Cổ phần Đầu tư Châu Á – Thái Bình Dương", "metric": "Chi phí tài chính", "period": "năm hiện tại", "value": "58.553.138.851", "unit": "VND", "reference": "V.5"}
+        {"entity": "Công ty Cổ phần Đầu tư Châu Á – Thái Bình Dương", "metric": "Chi phí tài chính", "period": "năm hiện tại", "value": "58.553.138.851", "unit": "VND", "reference": "VI.5"}
       ]
     },
     {
       "id": 236,
       "question": "Chi phí bán hàng năm hiện tại là bao nhiêu VND?",
       "expected_facts": [
-        {"entity": "Công ty Cổ phần Đầu tư Châu Á – Thái Bình Dương", "metric": "Chi phí bán hàng", "period": "năm hiện tại", "value": "24.634.908.426", "unit": "VND", "reference": "V.6", "reference_aliases": ["VI.6"]}
+        {"entity": "Công ty Cổ phần Đầu tư Châu Á – Thái Bình Dương", "metric": "Chi phí bán hàng", "period": "năm hiện tại", "value": "24.634.908.426", "unit": "VND", "reference": "VI.6"}
       ]
     },
     {
       "id": 237,
       "question": "So sánh chi phí lãi vay năm hiện tại với năm trước.",
       "expected_facts": [
-        {"entity": "Công ty Cổ phần Đầu tư Châu Á – Thái Bình Dương", "metric": "Chi phí lãi vay", "period": "năm hiện tại", "value": "26.984.670.021", "unit": "VND", "reference": "V.5", "reference_aliases": ["VI.5", "BÁO CÁO KẾT QUẢ HOẠT ĐỘNG KINH DOANH"]},
-        {"entity": "Công ty Cổ phần Đầu tư Châu Á – Thái Bình Dương", "metric": "Chi phí lãi vay", "period": "năm trước", "value": "38.076.798.251", "unit": "VND", "reference": "V.5", "reference_aliases": ["VI.5", "BÁO CÁO KẾT QUẢ HOẠT ĐỘNG KINH DOANH"]}
+        {"entity": "Công ty Cổ phần Đầu tư Châu Á – Thái Bình Dương", "metric": "Chi phí lãi vay", "period": "năm hiện tại", "value": "26.984.670.021", "unit": "VND", "reference": "VI.5", "reference_aliases": ["BÁO CÁO KẾT QUẢ HOẠT ĐỘNG KINH DOANH"]},
+        {"entity": "Công ty Cổ phần Đầu tư Châu Á – Thái Bình Dương", "metric": "Chi phí lãi vay", "period": "năm trước", "value": "38.076.798.251", "unit": "VND", "reference": "VI.5", "reference_aliases": ["BÁO CÁO KẾT QUẢ HOẠT ĐỘNG KINH DOANH"]}
       ]
     },
     {
       "id": 238,
       "question": "Tỷ lệ dự phòng giảm giá chứng khoán kinh doanh trên tổng chi phí tài chính năm hiện tại là bao nhiêu phần trăm?",
       "expected_facts": [
-        {"entity": "Công ty Cổ phần Đầu tư Châu Á – Thái Bình Dương", "metric": "Dự phòng giảm giá chứng khoán kinh doanh", "period": "năm hiện tại", "value": "26.559.480.945", "unit": "VND", "reference": "V.5"},
-        {"entity": "Công ty Cổ phần Đầu tư Châu Á – Thái Bình Dương", "metric": "Chi phí tài chính", "period": "năm hiện tại", "value": "58.553.138.851", "unit": "VND", "reference": "V.5"}
+        {"entity": "Công ty Cổ phần Đầu tư Châu Á – Thái Bình Dương", "metric": "Dự phòng tổn thất đầu tư, Dự phòng giảm giá chứng khoán kinh doanh", "period": "năm hiện tại", "value": "26.559.480.945", "unit": "VND", "reference": "VI.5"},
+        {"entity": "Công ty Cổ phần Đầu tư Châu Á – Thái Bình Dương", "metric": "Chi phí tài chính", "period": "năm hiện tại", "value": "58.553.138.851", "unit": "VND", "reference": "VI.5"}
       ]
     },
     {
       "id": 243,
       "question": "Tổng thu nhập khác năm hiện tại là bao nhiêu VND?",
       "expected_facts": [
-        {"entity": "Công ty Cổ phần Đầu tư Châu Á – Thái Bình Dương", "metric": "Thu nhập khác", "period": "năm hiện tại", "value": "5.930.566.560", "unit": "VND", "reference": "V.8", "reference_aliases": ["VI.8"]}
+        {"entity": "Công ty Cổ phần Đầu tư Châu Á – Thái Bình Dương", "metric": "Thu nhập khác", "period": "năm hiện tại", "value": "5.930.566.560", "unit": "VND", "reference": "VI.8"}
       ]
     },
     {
       "id": 244,
       "question": "Tổng chi phí khác năm hiện tại là bao nhiêu VND?",
       "expected_facts": [
-        {"entity": "Công ty Cổ phần Đầu tư Châu Á – Thái Bình Dương", "metric": "Chi phí khác", "period": "năm hiện tại", "value": "2.817.625.199", "unit": "VND", "reference": "V.9", "reference_aliases": ["VI.9"]}
+        {"entity": "Công ty Cổ phần Đầu tư Châu Á – Thái Bình Dương", "metric": "Chi phí khác", "period": "năm hiện tại", "value": "2.817.625.199", "unit": "VND", "reference": "VI.9"}
       ]
     },
     {
       "id": 245,
       "question": "So sánh thu nhập khác năm hiện tại và năm trước.",
       "expected_facts": [
-        {"entity": "Công ty Cổ phần Đầu tư Châu Á – Thái Bình Dương", "metric": "Thu nhập khác", "period": "năm hiện tại", "value": "5.930.566.560", "unit": "VND", "reference": "V.8", "reference_aliases": ["VI.8"]},
-        {"entity": "Công ty Cổ phần Đầu tư Châu Á – Thái Bình Dương", "metric": "Thu nhập khác", "period": "năm trước", "value": "4.296.727.076", "unit": "VND", "reference": "V.8", "reference_aliases": ["VI.8"]}
+        {"entity": "Công ty Cổ phần Đầu tư Châu Á – Thái Bình Dương", "metric": "Thu nhập khác", "period": "năm hiện tại", "value": "5.930.566.560", "unit": "VND", "reference": "VI.8"},
+        {"entity": "Công ty Cổ phần Đầu tư Châu Á – Thái Bình Dương", "metric": "Thu nhập khác", "period": "năm trước", "value": "4.296.727.076", "unit": "VND", "reference": "VI.8"}
       ]
     }
   ]

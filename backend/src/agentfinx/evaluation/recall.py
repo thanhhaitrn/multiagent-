@@ -933,10 +933,9 @@ def main(argv=None) -> int:
     if not str(args.facts_contract or "").strip():
         raise SystemExit("--facts-contract is required for the official retrieval gate")
 
-    facts_contract_path = Path(args.facts_contract)
     try:
         prepared = prepare_official_gate_records(
-            facts_contract_path,
+            args.facts_contract,
             predictions_path=args.predictions_file,
             ids_expression=args.ids,
             expected_dataset_id=args.dataset_id,
@@ -1108,7 +1107,7 @@ def main(argv=None) -> int:
                 "seed_sha256": (
                     sha256_file(seed_path) if seed_path is not None and seed_path.is_file() else None
                 ),
-                "facts_contract_sha256": sha256_file(facts_contract_path),
+                "facts_contract_sha256": sha256_file(contract_metadata["path"]),
                 "expected_facts_sha256": facts_fingerprint(
                     fact
                     for record in records
