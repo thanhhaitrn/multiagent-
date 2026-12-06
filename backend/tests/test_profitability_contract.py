@@ -1059,6 +1059,17 @@ def test_profitability_high_low_claim_requires_explicit_benchmark():
     assert "profitability_level:explicit_benchmark_required" not in supported
 
 
+def test_comparing_to_an_industry_average_requires_observed_benchmark_data():
+    payload = _profitability_payload()
+    reason = "industry_comparison:missing_comparator_evidence"
+    answer = "Biên lợi nhuận tăng so với năm trước và vượt mức trung bình ngành."
+    assert reason in financial_answer_violations(answer, payload)
+    caveat = "Chưa thể kết luận biên lợi nhuận cao hơn mức bình quân ngành."
+    assert reason not in financial_answer_violations(caveat, payload)
+    sector_fact = {"item_name": "Biên lợi nhuận trung bình ngành", "value": "12", "unit": "%"}
+    assert reason not in financial_answer_violations(answer, {"facts": [sector_fact]})
+
+
 def test_unrelated_two_year_context_does_not_support_good_or_strong_claims():
     answer = (
         "ROA đạt khoảng 20% năm 2025, cho thấy khả năng sinh lời trên tài sản tốt. "

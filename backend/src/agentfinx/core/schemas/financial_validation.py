@@ -2625,6 +2625,31 @@ def _has_explicit_benchmark(answer_text: str) -> bool:
     return len(years) >= 2
 
 
+_INDUSTRY_AVERAGE = r"(?:trung binh|binh quan) (?:cua |toan )?nganh"
+_INDUSTRY_COMPARISON = re.compile(
+    rf"\b(?:vuot(?: troi)?|(?:cao|thap|tot|kem) hon|ngang (?:voi|bang)|tuong duong)"
+    rf"\s+(?:(?:so voi|muc|ty le|chi so)\s+){{0,3}}{_INDUSTRY_AVERAGE}\b"
+)
+
+
+def _unsupported_industry_comparison(answer: Any, facts: list[dict[str, Any]]) -> bool:
+    for clause in _answer_clauses(answer):
+        match = _INDUSTRY_COMPARISON.search(clause)
+        if not match:
+            continue
+        # Distinguish an affirmative comparison from a caveat about missing data.
+        prefix = clause[:match.start()].rsplit(",", 1)[-1]
+        if re.search(r"\b(?:neu|gia su|chua the|khong the|khong du|chua du|chua xac dinh)\b", prefix):
+            continue
+        return not any(
+            _fact_is_found(fact)
+            and _fact_value(fact) is not None
+            and re.search(_INDUSTRY_AVERAGE, _fact_text(fact))
+            for fact in facts
+        )
+    return False
+
+
 def _profitability_benchmark_violations(answer: Any) -> list[str]:
     for clause in _answer_clauses(answer):
         for level in _LEVEL_MARKERS:
@@ -2817,6 +2842,8 @@ def financial_answer_violations(
     violations.extend(_cashflow_period_label_violations(answer))
     violations.extend(_income_statement_period_label_violations(answer))
     violations.extend(_profitability_benchmark_violations(answer))
+    if _unsupported_industry_comparison(answer, facts):
+        violations.append("industry_comparison:missing_comparator_evidence")
 
     identity_violation = cashflow_identity_violation(payload)
     if identity_violation:

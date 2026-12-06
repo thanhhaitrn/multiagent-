@@ -3640,6 +3640,11 @@ def _quality_repair_guidance(violations: List[str]) -> str:
             "[note_ref], trong [khoản mục cha] có ...'; dùng để giải thích cơ cấu "
             "hoặc rủi ro, tuyệt đối không cộng vào số dòng cha"
         )
+    if "industry_comparison:missing_comparator_evidence" in violations:
+        guidance.append(
+            "bỏ kết luận so sánh với trung bình ngành khi bằng chứng chỉ có số liệu "
+            "của doanh nghiệp; giữ kết quả tính và mô tả kỳ gốc có nguồn nếu có"
+        )
     if "profitability_level:explicit_benchmark_required" in violations:
         guidance.append(
             "bỏ nhãn cao/thấp, mạnh/yếu, tốt/kém nếu ngay câu đó không có "
