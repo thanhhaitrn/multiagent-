@@ -104,7 +104,6 @@ QUY TẮC QUERY:
 - Không gộp nhiều khoản mục trong cùng một query.
 - Với 3 báo cáo chính, ưu tiên keyword có trong allowed_keywords_json.
 - Nếu user/planner cần nhiều biến đầu vào, tạo nhiều evidence item.
-- Nếu hỏi tỷ số hoặc các khoản dùng để tính tỷ số, lấy riêng từng dòng của công thức. Hệ số thanh toán hiện hành = "tài sản ngắn hạn" / "nợ ngắn hạn". Dùng đúng hai query trong dấu nháy trên bảng cân đối. "Tổng cộng tài sản" gồm cả tài sản dài hạn, còn "các khoản phải trả ngắn hạn" chỉ là một phần của nợ ngắn hạn.
 - Với easy/medium, note_ref đi kèm line fact chỉ là tham chiếu nguồn; không tạo query thuyết minh chỉ vì có note_ref.
 - Dùng "PHẦN ĐẦU BÁO CÁO TÀI CHÍNH" khi user hỏi thông tin không phải line-item/bảng số liệu BCTC như thông tin công ty, địa chỉ/trụ sở, hoạt động kinh doanh, giấy đăng ký doanh nghiệp, chuẩn mực/chế độ kế toán áp dụng, công ty/đơn vị kiểm toán, báo cáo Ban Tổng Giám đốc, HĐQT/Ban TGĐ/Ban kiểm soát, kế toán trưởng, báo cáo kiểm toán/soát xét, ý kiến/kết luận, vấn đề cần nhấn mạnh, người ký/ngày ký.
 - Chỉ dùng bảng thuyết minh khi chính user/planner yêu cầu thuyết minh/chính sách/chi tiết khoản mục và router tạo evidence item table="THUYẾT MINH BÁO CÁO TÀI CHÍNH".
@@ -1951,6 +1950,20 @@ _BROAD_PROFITABILITY_CORE_METRICS = (
         "flow",
     ),
 )
+_CURRENT_RATIO_CORE_METRICS = (
+    (
+        TABLE_BS,
+        "tổng tài sản ngắn hạn",
+        ("agent_liquidity_solvency",),
+        "stock",
+    ),
+    (
+        TABLE_BS,
+        "tổng nợ ngắn hạn",
+        ("agent_liquidity_solvency",),
+        "stock",
+    ),
+)
 _COMPREHENSIVE_FINANCIAL_CORE_METRICS = (
     *_BROAD_PROFITABILITY_CORE_METRICS,
     (
@@ -1965,18 +1978,7 @@ _COMPREHENSIVE_FINANCIAL_CORE_METRICS = (
         ("agent_liquidity_solvency",),
         "flow",
     ),
-    (
-        TABLE_BS,
-        "tổng tài sản ngắn hạn",
-        ("agent_liquidity_solvency",),
-        "stock",
-    ),
-    (
-        TABLE_BS,
-        "tổng nợ ngắn hạn",
-        ("agent_liquidity_solvency",),
-        "stock",
-    ),
+    *_CURRENT_RATIO_CORE_METRICS,
     (
         TABLE_BS,
         "tổng nợ phải trả",
@@ -2236,14 +2238,13 @@ def _ensure_broad_profitability_core_evidence(
         if isinstance(target, dict)
         and is_analysis_agent(str(target.get("agent", "") or "").strip())
     )
-    core_metrics = (
-        _COMPREHENSIVE_FINANCIAL_CORE_METRICS
-        if _is_comprehensive_financial_assessment(
-            planner_plan,
-            analysis_targets,
-        )
-        else _BROAD_PROFITABILITY_CORE_METRICS
-    )
+    core_metrics = _BROAD_PROFITABILITY_CORE_METRICS
+    if _is_comprehensive_financial_assessment(planner_plan, analysis_targets):
+        core_metrics = _COMPREHENSIVE_FINANCIAL_CORE_METRICS
+    elif "agent_liquidity_solvency" in planned_agents and contains_intent(
+        user_query, (r"\bhe so thanh toan hien hanh\b", r"\bcurrent ratio\b")
+    ):
+        core_metrics = (*_CURRENT_RATIO_CORE_METRICS, *core_metrics)
     inherited_audiences: dict[tuple[str, str], list[str]] = {}
     remaining_items = []
     for item in evidence_plan or []:
@@ -3125,6 +3126,7 @@ def _router_system_instruction(planner_plan: dict, default_instruction: str) -> 
     return default_instruction + """
 
     Chọn đúng vai trò và kỳ của từng số liệu:
+    - Nếu hỏi tỷ số hoặc các khoản dùng để tính tỷ số, lấy riêng từng dòng của công thức. Hệ số thanh toán hiện hành = "tài sản ngắn hạn" / "nợ ngắn hạn". Dùng đúng hai query trong dấu nháy trên bảng cân đối. "Tổng cộng tài sản" gồm cả tài sản dài hạn, còn "các khoản phải trả ngắn hạn" chỉ là một phần của nợ ngắn hạn.
     - Dùng đúng tên dòng trong báo cáo. "Bao nhiêu", "số dư" và "giá trị" không yêu cầu thêm chữ "tổng" trước tên chỉ tiêu. Giữ "tổng" khi chính tên dòng hoặc phạm vi người dùng yêu cầu có nghĩa tổng hợp.
     - "Vay" và "nợ vay" là vốn đi vay, thuộc nợ phải trả. "Cho vay" là tài sản phải thu. "Tiền thu từ đi vay" và "tiền trả nợ gốc vay" là hai dòng lưu chuyển tiền trong kỳ. Chọn dòng đúng chiều nghĩa, cả khi từ khóa của dòng khác gần giống hơn.
     - Với mức tăng, giảm hoặc chênh lệch của một số dư (tài sản, nợ, vốn chủ sở hữu), lấy hai số của cùng dòng tại ngày đầu kỳ và cuối kỳ bằng hai query có mốc riêng. Với chỉ tiêu kết quả kinh doanh hoặc dòng tiền, dùng số phát sinh trong kỳ và kỳ so sánh khi được hỏi.

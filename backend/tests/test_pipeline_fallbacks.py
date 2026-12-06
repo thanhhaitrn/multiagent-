@@ -403,6 +403,25 @@ def test_followup_router_routes_debt_detail_to_note_without_allowed_keyword_requ
     assert normalized["targets"] == []
 
 
+def test_joint_profitability_and_named_current_ratio_require_both_balance_totals():
+    plan = {"difficulty_level": "hard", "analysis_axes": [
+        {"axis": "agent_profitability", "objective": "Đánh giá khả năng sinh lời"},
+        {"axis": "agent_liquidity_solvency", "objective": "Đánh giá thanh khoản"},
+    ]}
+    output = keyworder_runner._finalize_router_targets(
+        {"evidence_plan": [{"table": TABLE_BS, "queries": ["hàng tồn kho", "nợ ngắn hạn"],
+                            "needby": ["agent_liquidity_solvency"]}]},
+        plan,
+        user_query="Đánh giá khả năng sinh lời và hệ số thanh toán hiện hành.",
+    )
+    queries = {
+        canonical for item in output["evidence_plan"] if item["table"] == TABLE_BS
+        and "agent_liquidity_solvency" in item["needby"]
+        for canonical in (item.get("canonical_queries") or {}).values()
+    }
+    assert {"tổng tài sản ngắn hạn", "tổng nợ ngắn hạn"} <= queries
+
+
 def test_router_finalize_requires_comparative_core_facts_for_broad_profitability():
     planner_plan = {
         "difficulty_level": "hard",

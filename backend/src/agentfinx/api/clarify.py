@@ -81,6 +81,11 @@ Với resolved, khai báo metric, period và các trường entity/operation/sco
 - kept: source_run_id cùng text xuất hiện NGUYÊN VĂN trong câu hiệu lực nguồn VÀ câu mới.
 - changed: mỗi text phải xuất hiện NGUYÊN VĂN trong câu hiện tại VÀ câu mới.
 - Khai báo mọi chỉ tiêu/kỳ giữ hoặc đổi; không dùng câu chung như 'công ty' làm chỉ tiêu.
+- Khi câu mới gọi tên tỷ số và hỏi các khoản dùng để tính tỷ số đó, phần làm rõ
+  chỉ xác định tên tỷ số và kỳ báo cáo. Tên tử số, mẫu số và các từ đồng nghĩa
+  do mô hình suy ra thuộc bước phân tích. Chỉ ghi chúng vào changed nếu chính
+  người dùng viết nguyên văn chúng trong câu mới. Khi câu hỏi đã nêu đủ tên
+  tỷ số và dùng kỳ mặc định của báo cáo đang mở, có thể dùng standalone.
 - Ít nhất một kept; field không được nêu dùng kept=[], changed=[].
 Giữ nguyên mọi cụm thời gian trong câu hiện tại ('đầu năm', 'cuối năm', 'năm trước'...).
 Không đổi thời gian tương đối thành ngày/năm cụ thể. Không thêm số, dấu hoặc đơn vị
