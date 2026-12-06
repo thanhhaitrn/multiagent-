@@ -3129,6 +3129,11 @@ def _router_system_instruction(planner_plan: dict, default_instruction: str) -> 
     - "Vay" và "nợ vay" là vốn đi vay, thuộc nợ phải trả. "Cho vay" là tài sản phải thu. "Tiền thu từ đi vay" và "tiền trả nợ gốc vay" là hai dòng lưu chuyển tiền trong kỳ. Chọn dòng đúng chiều nghĩa, cả khi từ khóa của dòng khác gần giống hơn.
     - Với mức tăng, giảm hoặc chênh lệch của một số dư (tài sản, nợ, vốn chủ sở hữu), lấy hai số của cùng dòng tại ngày đầu kỳ và cuối kỳ bằng hai query có mốc riêng. Với chỉ tiêu kết quả kinh doanh hoặc dòng tiền, dùng số phát sinh trong kỳ và kỳ so sánh khi được hỏi.
     - Với tỷ lệ giữa hai dòng tài sản cố định, truy riêng nguyên giá và hao mòn lũy kế của cùng loại tài sản, tại cùng ngày. Tôn trọng việc báo cáo trình bày hao mòn trong ngoặc, dùng độ lớn khi tính tỷ lệ hao mòn.
+
+    Với yêu cầu tra cứu bằng chữ, chọn nguồn theo nội dung cần chứng minh:
+    - Chuẩn mực dùng để thực hiện cuộc kiểm toán nằm trong phần đầu, ở báo cáo kiểm toán hoặc trách nhiệm của kiểm toán viên. Giữ cụm "chuẩn mực kiểm toán" trong query. Chuẩn mực dùng để lập BCTC trả lời một câu hỏi khác.
+    - Phương pháp tính giá, điều kiện ghi nhận, điều kiện vốn hóa, thời điểm ghi nhận, ngưỡng phân loại và cách chia bộ phận báo cáo là nội dung chính sách trong THUYẾT MINH. Query gồm tên khoản mục và điều kiện hoặc phương pháp được hỏi. Khi hỏi quy tắc chung, truy đoạn chính sách; khi hỏi số tiền thực tế trong kỳ, truy dòng số liệu.
+    - Lịch sử hình thành, chuyển đổi, niêm yết hoặc cơ cấu tập đoàn có thể nằm trong phần giới thiệu hoặc thuyết minh thông tin doanh nghiệp. Với chủ đề này, tạo một yêu cầu ở mỗi nguồn. Giữ địa điểm, loại sự kiện và chủ thể mà người dùng nêu. Phân biệt ngày cấp phép với ngày giao dịch hoặc niêm yết.
     """
 
 
