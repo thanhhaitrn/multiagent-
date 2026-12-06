@@ -6,8 +6,11 @@ from __future__ import annotations
 import json
 from typing import Any
 
+from agentfinx.api.report_sources import sources_for_display
+from agentfinx.datasets.registry import get_dataset
 
-def message_out(row: Any) -> dict:
+
+def message_out(row: Any, *, lookup_dataset=get_dataset) -> dict:
     """``payload`` is server-built JSON for structured kinds (report
     candidates, clarifications, errors); the browser renders it as text."""
 
@@ -30,7 +33,8 @@ def message_out(row: Any) -> dict:
         "created_at": row["created_at"],
         "kind": kind,
         "payload": payload if kind != "text" else None,
-        "report_sources": context.get("report_sources", []) if row["role"] == "assistant" else [],
+        "report_sources": sources_for_display(context.get("report_sources", []), lookup_dataset=lookup_dataset)
+        if row["role"] == "assistant" else [],
         "context_status": context.get("context_status", ""),
         "context_reason": context.get("context_reason", ""),
         "interpreted_question": context.get("interpreted_question", ""),

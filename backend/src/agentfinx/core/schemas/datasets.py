@@ -5,9 +5,9 @@ from __future__ import annotations
 
 import os
 import re
-from typing import Any, Literal, Optional
+from typing import Annotated, Any, Literal, Optional
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 _DATASET_ID_RE = re.compile(
     r"^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,126}[A-Za-z0-9])?$"
@@ -45,6 +45,8 @@ class DatasetRecord(BaseModel):
     source_converter_identity: str = ""
     source_converter_version: str = ""
     source_pdf_path: str = ""
+    verified_pdf_pages: dict[str, Annotated[int, Field(strict=True, ge=1, le=2000)]] | None = None
+    verified_pdf_sha256: str = ""
     managed_source: bool = False
     sqlite_db_path: str
     vector_collection_name: str
@@ -56,6 +58,15 @@ class DatasetRecord(BaseModel):
     vector_docs_count: int = 0
     created_at: str = ""
     updated_at: str = ""
+
+    @model_validator(mode="after")
+    def validate_verified_pages(self):
+        if self.verified_pdf_pages is not None:
+            if not self.source_pdf_path or not re.fullmatch(r"[0-9a-f]{64}", self.verified_pdf_sha256):
+                raise ValueError("Verified pages require a source PDF path and its SHA-256")
+        elif self.verified_pdf_sha256:
+            raise ValueError("A verified PDF hash requires an explicit page map")
+        return self
 
     @field_validator("dataset_id", mode="before")
     @classmethod

@@ -19,8 +19,8 @@ string or has ``question`` plus any of ``expected``/``task_kind``,
 ``need_web``, ``web_intent``, ``clear`` and ``dataset_id`` (an object may set
 ``dataset_id`` for all). Only fields an item states are checked.
 
-Exit status 1 when a report_qa question was routed to report_discovery, or a
-``clear`` question was wrong on any run (the acceptance targets are zero).
+Exit status 1 when a planner call failed, a report_qa question was routed to
+report_discovery, or a ``clear`` question was wrong on any run.
 """
 
 from __future__ import annotations
@@ -109,15 +109,22 @@ def classify(question: str, *, dataset_id: str = "", planner: str = "web") -> di
         updates = run_with_services(run_planner, WorkflowServices(collection=None), state)
         task_kind = "report_qa"
     plan = updates.get("planner_plan") or {}
-    return {
+    outcome = {
         "task_kind": task_kind,
         "need_web": bool(plan.get("need_web", False)),
         "web_intent": str(plan.get("web_intent", "") or ""),
         "report_search": updates.get("report_search"),
     }
+    for event in updates.get("trace", []):
+        if event.get("event") == "planner:error":
+            outcome["error"] = event.get("error_type") or "PlannerError"
+            break
+    return outcome
 
 
 def _mismatches(item: dict, outcome: dict, planner: str) -> list[str]:
+    if outcome.get("error"):
+        return ["error"]
     wrong = []
     if planner == "web" and item["expected"] and outcome["task_kind"] != item["expected"]:
         wrong.append("task_kind")
@@ -190,12 +197,14 @@ def main(argv: Optional[list[str]] = None) -> int:
     qa_to_discovery = [r for r in results if r["planner"] == "web" and r["expected"]["task_kind"] == "report_qa"
                        and r["task_kind"] == "report_discovery"]
     unstable_clear = [case for case in cases if case["clear"] and case["correct"] < case["runs"]]
+    failed_calls = sum(bool(r.get("error")) for r in results)
     summary = {
         "planners": planners,
         "runs_per_question": max(args.runs, 1),
         "questions": len(items),
         "calls": len(results),
         "correct_calls": sum(r["ok"] for r in results),
+        "failed_calls": failed_calls,
         "qa_routed_to_discovery": len(qa_to_discovery),
         "clear_cases": sum(case["clear"] for case in cases),
         "clear_cases_not_always_right": len(unstable_clear),
@@ -210,7 +219,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         args.output.parent.mkdir(parents=True, exist_ok=True)
         args.output.write_text(json.dumps({"summary": summary, "cases": cases, "results": results},
                                           ensure_ascii=False, indent=2), encoding="utf-8")
-    return 1 if qa_to_discovery or unstable_clear else 0
+    return 1 if failed_calls or qa_to_discovery or unstable_clear else 0
 
 
 if __name__ == "__main__":

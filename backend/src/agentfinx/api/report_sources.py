@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import io
 import json
 import logging
@@ -9,6 +10,7 @@ import re
 import sqlite3
 import threading
 from contextlib import closing
+from functools import lru_cache
 from pathlib import Path
 
 from fastapi import Depends, HTTPException, Query, Request, Response
@@ -17,6 +19,7 @@ from fastapi.responses import FileResponse
 from agentfinx.api import db as webdb
 from agentfinx.datasets.access import DatasetAccessError, get_accessible_dataset
 from agentfinx.datasets.kb.sqlite_repo import open_db_readonly
+from agentfinx.datasets.registry import get_dataset
 
 logger = logging.getLogger(__name__)
 _PDF_LOCK = threading.Lock()  # PDFium must not run concurrently across threads.
@@ -25,6 +28,45 @@ MAX_SOURCES = 24
 
 def _error(status, message):
     return HTTPException(status, {"code": "report_source_unavailable", "message": message})
+
+
+@lru_cache(maxsize=16)
+def _pdf_digest(path: Path, file_version: tuple) -> str:
+    # The stat tuple keys the cache so replacing a PDF invalidates the check.
+    with path.open("rb") as handle:
+        return hashlib.file_digest(handle, "sha256").hexdigest()
+
+
+def _verified_pdf_matches(dataset) -> bool:
+    path = Path(dataset.source_pdf_path)
+    try:
+        stat = path.stat()
+        version = (stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns)
+        return _pdf_digest(path, version) == dataset.verified_pdf_sha256
+    except OSError:
+        return False
+
+
+def _source_current(source, dataset) -> bool:
+    if dataset is None:
+        return False
+    if dataset.verified_pdf_pages is None:
+        return not source.get("verified_pdf_sha256")
+    return (source.get("verified_pdf_sha256") == dataset.verified_pdf_sha256
+            and source.get("page") == dataset.verified_pdf_pages.get(source["id"])
+            and _verified_pdf_matches(dataset))
+
+
+def sources_for_display(sources, *, lookup_dataset=get_dataset):
+    """An old message may predate a reviewed map or point to a replaced PDF."""
+    records = {}
+    result = []
+    for source in sources:
+        dataset_id = source["dataset_id"]
+        if dataset_id not in records:
+            records[dataset_id] = lookup_dataset(dataset_id)
+        result.append(source if _source_current(source, records[dataset_id]) else {**source, "page": None})
+    return result
 
 
 def _fact_ids(state: dict) -> list[str]:
@@ -66,11 +108,16 @@ def build_answer_sources(state: dict, dataset, generation: str, answer: str) -> 
             conn.close()
         by_id = {row["fact_id"]: row for row in rows}
         sources = []
+        verified_pages = dataset.verified_pdf_pages
+        pdf_matches = verified_pages is not None and _verified_pdf_matches(dataset)
         for fact_id in ids:
             row = by_id.get(fact_id)
             if row is None:
                 continue
             raw_page = str(row["source_page"] or "")
+            page = int(raw_page) if raw_page.isdigit() and int(raw_page) > 0 else None
+            if verified_pages is not None:
+                page = verified_pages.get(fact_id) if pdf_matches else None
             sources.append({
                 "id": fact_id,
                 "dataset_id": dataset.dataset_id,
@@ -80,7 +127,8 @@ def build_answer_sources(state: dict, dataset, generation: str, answer: str) -> 
                 "period": str(row["column_label"] or row["period_label"] or ""),
                 "unit": str(row["unit"] or ""),
                 "section": str(row["section_path"] or row["heading"] or ""),
-                "page": int(raw_page) if raw_page.isdigit() and int(raw_page) > 0 else None,
+                "page": page,
+                **({"verified_pdf_sha256": dataset.verified_pdf_sha256} if verified_pages is not None else {}),
             })
         # Put numbers explicitly present in the answer before supporting operands.
         digits = re.sub(r"[.,\s]", "", answer)
@@ -120,7 +168,8 @@ def register_report_source_routes(app, *, database, current_user, shared_ids, in
             current = inspect_generation(dataset)
         except Exception:
             raise _error(409, "Phiên bản báo cáo này không còn khả dụng.") from None
-        if current != source.get("generation") or current != run["dataset_generation"]:
+        if (current != source.get("generation") or current != run["dataset_generation"]
+                or not _source_current(source, dataset)):
             raise _error(409, "Báo cáo đã thay đổi từ lúc trả lời; hãy hỏi lại trên phiên bản mới.")
         return source, dataset
 

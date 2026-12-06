@@ -125,7 +125,7 @@ def test_profiles_exclude_legacy_retrieval_workers():
 def test_synth_profile_uses_analysis_outputs_without_data_followups():
     instruction = AGENT_PROFILES["agent_synth"]["system_instruction"]
 
-    assert "worker_results_json chỉ gồm analysis_outputs" in instruction
+    assert "worker_results_json có analysis_outputs và retrieval_facts" in instruction
     assert "Nếu analysis_outputs đã đủ trả lời câu hỏi chính" in instruction
     assert "KHÔNG được yêu cầu thêm dữ liệu chỉ để tính thêm chỉ số phụ" in instruction
     assert "không dùng followups để bổ sung dữ liệu/line-item/note" in instruction
@@ -240,7 +240,7 @@ def test_synth_profile_summary_first_and_no_fixed_conclusion():
     # BLUF placed before aspects; the old mandatory bottom "Kết luận tổng thể" is gone.
     assert instruction.index("**Tóm tắt đánh giá**") < instruction.index("**1. Khả năng sinh lời**")
     assert "KHÔNG dùng mục \"**Kết luận tổng thể**\" cố định" in instruction
-    assert "KHÔNG tạo mục \"Giới hạn bằng chứng\" cố định" in instruction
+    assert 'không tạo mục "giới hạn bằng chứng" cố định' in instruction.lower()
 
 
 def test_planner_response_mode_invariants():

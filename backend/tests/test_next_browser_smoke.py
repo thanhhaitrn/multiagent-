@@ -423,10 +423,10 @@ def test_invite_sign_up_conversation_isolation_and_reload(stack):
             # a run that is still queued.
             stack.worker_open.clear()
             _ask(page, "Câu A3")
-            page.locator(".dots-text", has_text="Đang chờ tới lượt xử lý").wait_for(timeout=10_000)
+            page.get_by_role("status").filter(has_text="Đang chờ tới lượt xử lý").wait_for(timeout=10_000)
             page.reload()
             page.locator(".row.user .bubble", has_text="Câu A3").wait_for(timeout=15_000)
-            page.locator(".dots-text").wait_for(timeout=10_000)
+            page.locator(".steps.live[role=status]").wait_for(timeout=10_000)
             stack.worker_open.set()
             _answer(page, "Câu A3").wait_for(timeout=15_000)
 
@@ -445,7 +445,12 @@ def test_invite_sign_up_conversation_isolation_and_reload(stack):
             browser.close()
 
 
-def test_backend_outage_is_not_shown_as_a_logout(stack):
+def test_backend_outage_is_not_shown_as_a_logout(stack, monkeypatch):
+    import sqlite3
+
+    def session_store_unavailable(*args):
+        raise sqlite3.OperationalError("test session store unavailable")
+
     with sync_api.sync_playwright() as playwright:
         browser = playwright.chromium.launch()
         page = browser.new_page()
@@ -461,17 +466,11 @@ def test_backend_outage_is_not_shown_as_a_logout(stack):
 
             # FastAPI answers 500 for /api/me: the page says the server is
             # unreachable and keeps the session instead of sending to /login.
-            stack.worker_open.clear()
-            stack.db.path.rename(stack.db.path.with_suffix(".moved"))
-            stack.db.path.mkdir()
-            try:
+            with monkeypatch.context() as outage:
+                outage.setattr(webdb, "get_session_user", session_store_unavailable)
                 page.goto(f"{stack.origin}/chat")
                 page.locator(".service-down").wait_for(timeout=10_000)
                 assert page.url.endswith("/chat")
-            finally:
-                stack.db.path.rmdir()
-                stack.db.path.with_suffix(".moved").rename(stack.db.path)
-                stack.worker_open.set()
             page.goto(f"{stack.origin}/chat")
             page.locator("#dataset-picker").wait_for(timeout=10_000)
         finally:
@@ -526,7 +525,8 @@ def test_news_section_shows_sources_and_limits_and_survives_reload(stack):
                 assert link.get_attribute("href") == "https://vietstock.vn/2026/10/vnm-lai-quy-3.htm", attempt
                 assert link.get_attribute("target") == "_blank"
                 assert "lợi nhuận quý 3 tăng 12%" in bubble.locator("blockquote").inner_text()
-                assert "Giới hạn" in bubble.inner_text() and "2026-09-20" in bubble.inner_text()
+                bubble.get_by_text("Cách thu thập và giới hạn của phần tin tức", exact=True).click()
+                assert "2026-09-20" in bubble.inner_text()
                 if attempt == "before reload":
                     page.reload()
             assert not errors, errors
@@ -605,7 +605,7 @@ def test_news_that_was_not_ready_arrives_by_itself(stack, monkeypatch):
                 _ask(page, question)
                 if round_ == 1:
                     # Reload while the update is still waiting: it resumes by itself.
-                    page.locator(".dots-text").wait_for(timeout=10_000)
+                    page.locator(".steps.live[role=status]").wait_for(timeout=10_000)
                     stack.worker_open.set()
                     _answer(page, question).wait_for(timeout=15_000)
                     page.reload()
@@ -830,7 +830,9 @@ def test_find_confirm_import_ask_and_answer_on_the_open_report(stack):
             _sign_up(page, stack, "finder@example.com", name="Người Tìm")
 
             # Search from the start screen: metadata only, shown as a stored card.
-            page.locator(".start-actions").get_by_role("button", name="Tìm trên CafeF").click()
+            page.get_by_role("navigation", name="Lối tắt").get_by_role("button", name="Báo cáo", exact=True).click()
+            page.get_by_role("button", name="Thêm báo cáo").click()
+            page.get_by_role("menuitem", name="Tìm trên CafeF").click()
             page.get_by_label("Mã CK hoặc tên công ty").fill("VNM")
             page.get_by_label("Năm tài chính").fill("2025")
             page.get_by_role("button", name="Tìm báo cáo").click()

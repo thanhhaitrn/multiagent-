@@ -20,6 +20,7 @@ import logging
 import re
 import time
 from datetime import datetime, timedelta, timezone
+from functools import cache
 from typing import Any, Callable, Optional
 from urllib.parse import urlsplit
 
@@ -31,6 +32,7 @@ from pydantic import BaseModel, Field
 from agentfinx.datasets.access import (DatasetAccessError, get_accessible_dataset,
                                     list_accessible_datasets)
 from agentfinx.datasets.activation import DatasetNotReady, inspect_dataset_generation
+from agentfinx.datasets.registry import get_dataset
 from agentfinx.api import auth
 from agentfinx.api import db as webdb
 from agentfinx.api import throttle
@@ -580,7 +582,8 @@ def create_app(
             if webdb.get_owned_session(conn, session_id, user["id"]) is None:
                 raise _error(404, "session_not_found", "Không tìm thấy cuộc trò chuyện.")
             rows = webdb.list_messages(conn, session_id)
-        return [_message_out(row) for row in rows]
+        lookup_dataset = cache(get_dataset)
+        return [_message_out(row, lookup_dataset=lookup_dataset) for row in rows]
 
     @app.patch("/api/sessions/{session_id}")
     def rename_session(session_id: str, payload: RenameSessionPayload, user=Depends(current_user)):

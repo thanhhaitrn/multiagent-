@@ -75,6 +75,24 @@ def test_a_report_question_sent_to_discovery_fails_the_run(monkeypatch, question
     assert status == 1 and json.loads(capsys.readouterr().out)["qa_routed_to_discovery"] == 1
 
 
+def test_failed_planner_fallback_cannot_pass_plain_qa_questions(monkeypatch, tmp_path):
+    from agentfinx.agents import planner_runner
+
+    def failed_planner(state):
+        return {"planner_plan": {}, "trace": [{"event": "planner:error", "error_type": "TimeoutError"}]}
+
+    monkeypatch.setattr(planner_runner, "run_web_planner", failed_planner)
+    questions = tmp_path / "questions.json"
+    questions.write_text(json.dumps(["Tổng tài sản cuối kỳ là bao nhiêu?"]), encoding="utf-8")
+    output = tmp_path / "results.json"
+    status = evaluator.main(["--questions", str(questions), "--expect", "report_qa", "--output", str(output)])
+    report = json.loads(output.read_text(encoding="utf-8"))
+    assert status == 1
+    assert report["summary"]["failed_calls"] == 1
+    assert report["summary"]["correct_calls"] == 0
+    assert report["results"][0]["error"] == "TimeoutError"
+
+
 def test_the_original_question_files_still_load():
     from agentfinx.evaluation import benchmarks
 

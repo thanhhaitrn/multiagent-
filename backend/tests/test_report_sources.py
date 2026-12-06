@@ -1,6 +1,8 @@
 """Focused source-link checks: factual provenance, access control, original PDF pages."""
+import hashlib
 import json
 import sqlite3
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -110,3 +112,42 @@ def test_sources_enforce_owner_session_and_generation(source_app):
     s.generation["value"] = "gen-2"
     assert s.client.get(base).status_code == 409
     assert s.client.get(base + "/pdf").status_code == 409
+
+
+def test_reviewed_pages_replace_legacy_markers_and_expire_stale_links(source_app):
+    s = source_app
+    fact_id = s.source["id"]
+    pdf = Path(s.record.source_pdf_path)
+    digest = hashlib.sha256(pdf.read_bytes()).hexdigest()
+    base = f"/api/messages/{s.message['id']}/sources/{fact_id}"
+    messages_url = f"/api/sessions/{s.session}/messages"
+    reviewed = registry.save_dataset(s.record.model_copy(update={
+        "verified_pdf_pages": {fact_id: 1}, "verified_pdf_sha256": digest,
+    }))
+    assert s.client.get(messages_url).json()[-1]["report_sources"][0]["page"] is None
+    assert s.client.get(base).status_code == 409
+
+    state = {"worker_results": {"synth": {"facts": [{"fact_id": fact_id}]}}}
+    source = build_answer_sources(state, reviewed, "gen-1", "")[0]
+    assert source["page"] == 1
+    with s.app.state.db.read() as conn:
+        owner = webdb.get_session(conn, s.session)["owner_id"]
+    _, fresh = seed_source(s.app.state.db, owner, reviewed, source)
+    new_base = f"/api/messages/{fresh['id']}/sources/{fact_id}"
+    assert s.client.get(new_base).json()["page"] == 1
+
+    unknown = registry.save_dataset(reviewed.model_copy(update={"verified_pdf_pages": {}}))
+    assert s.client.get(new_base).status_code == 409
+    empty_source = build_answer_sources(state, unknown, "gen-1", "")[0]
+    assert empty_source["page"] is None  # the unverified SQLite marker was 2
+    _, unpaged = seed_source(s.app.state.db, owner, unknown, empty_source)
+    unpaged_base = f"/api/messages/{unpaged['id']}/sources/{fact_id}"
+    info = s.client.get(unpaged_base).json()
+    assert info["has_pdf"] and info["source"]["page"] is None
+    assert s.client.get(unpaged_base + "/pdf").status_code == 200
+
+    # Replacing a file at the same path must not reuse its old map or grant
+    # access to the replacement via an earlier answer.
+    pdf.write_bytes(pdf.read_bytes() + b"\n% different PDF bytes")
+    assert s.client.get(unpaged_base + "/pdf").status_code == 409
+    assert build_answer_sources(state, reviewed, "gen-1", "")[0]["page"] is None
