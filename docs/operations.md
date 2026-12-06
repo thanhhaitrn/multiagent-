@@ -84,6 +84,17 @@ cd web && npm run build && npm start   # giao diện, 127.0.0.1:3000
 
 - **Khi khởi động:** serve và worker ghi log database đang dùng cùng số tài khoản. Không tìm thấy
   database thì dừng và chỉ cách xử lý.
+- **Mỗi queue chỉ một worker.** Worker thứ hai cùng queue dừng ngay với lỗi
+  `another 'chat' worker is already running`. Nếu worker cũ chạy code cũ còn sống, nó tiếp tục
+  trả lời bằng code cũ. Trước buổi demo hoặc sau khi đổi tag, kiểm tra:
+
+  ```bash
+  pgrep -fl "agentfinx worker --queue chat"     # đúng 1 process
+  pgrep -fl "agentfinx worker --queue import"   # đúng 1 process
+  ps -o pid,lstart,command -p "$(pgrep -f 'agentfinx worker --queue chat')"   # khởi động sau lần đổi code
+  ```
+
+  Lần tổng duyệt ngày 06/12/2026 gặp đúng lỗi này: D01 hết thời gian chờ.
 - **Khởi động lại worker:**
   - câu hỏi đang chờ: tiếp tục bình thường;
   - câu hỏi đang chạy dở: thành `interrupted`, không tự chạy lại (tránh gọi model hai lần);
