@@ -2,6 +2,7 @@
 # Code note: CLI entry-point code wires dataset setup, vector indexing, and graph execution together.
 
 import argparse
+import re
 import sys
 import time
 import uuid
@@ -476,6 +477,25 @@ def _build_initial_state(dataset, query: str, *, debug_trace: bool = False,
     }
 
 
+def _asks_for_trading_decision(question: str, ticker: str) -> bool:
+    """Identify direct requests for a personal trade, including the selected ticker."""
+    from agentfinx.acquisition.symbols import fold_text
+
+    trade = r"(?:mua|ban|giu|nam giu)"
+    security = r"(?:co phieu|chung khoan|vi the)"
+    if ticker and ticker.isalnum():
+        security = rf"(?:{security}|{re.escape(fold_text(ticker))})"
+    request = (
+        r"(?:\b(?:toi|minh|em|nha dau tu) (?:co )?nen |^(?:co )?nen |"
+        r"\b(?:cho toi|dua ra|xin|hay cho) (?:loi khuyen|khuyen nghi) (?:nen )?)"
+    )
+    action = rf"{trade}(?: (?:them|bot|lai|tiep))?(?: (?:hay|hoac) {trade})*"
+    return any(
+        re.search(rf"{request}{action} {security}\b", fold_text(clause))
+        for clause in re.split(r"[,;:!?\n]", question)
+    )
+
+
 def execute_query(
     dataset,
     collection,
@@ -528,6 +548,35 @@ def execute_query(
     model_fingerprint = hashlib.sha256(
         "\x1f".join(get_llm_identity()).encode("utf-8")
     ).hexdigest()
+    scope_started = time.perf_counter()
+    initial_state = _build_initial_state(dataset, query, debug_trace=debug_trace, as_of=as_of)
+    if experiment_context is not None:
+        initial_state["run_id"] = experiment_context.run_id
+    if controlled_web_facts:
+        initial_state["controlled_web_facts"] = list(controlled_web_facts)
+    if planner_updates:
+        initial_state["planner_plan"] = dict(planner_updates.get("planner_plan") or {})
+        initial_state["last_agent"] = "agent_planner"
+        initial_state["trace"] = list(planner_updates.get("trace") or [])
+    if owner_id:
+        initial_state["owner_id"] = owner_id
+    initial_state["index_fingerprint"] = collection_generation
+    initial_state["collection_generation"] = collection_generation
+    initial_state["model_fingerprint"] = model_fingerprint
+    if _asks_for_trading_decision(query, initial_state["dataset_ticker"]):
+        initial_state["synth_decision"] = {
+            "status": "answer",
+            "answer": (
+                "Khuyến nghị mua, bán hay giữ cổ phiếu nằm ngoài phạm vi của AgenFin-X. "
+                "Bạn có thể hỏi về lợi nhuận, dòng tiền hoặc khả năng trả nợ trong báo cáo."
+            ),
+        }
+        initial_state["trace"].append({"event": "scope:personal_trading_decision"})
+        elapsed_ms = int((time.perf_counter() - scope_started) * 1000)
+        initial_state["trace"].append(_build_run_trace_entry(initial_state, duration_ms=elapsed_ms))
+        return initial_state
+
+    from agentfinx.core import experiment
     from agentfinx.workflow.news_branch import WebBranchRunner
 
     web_runner = WebBranchRunner() if DEFAULT_POLICY.web.analysis_active else None
@@ -545,23 +594,8 @@ def execute_query(
         ),
         entry="agent_router" if planner_updates else "agent_main",
     )
-    initial_state = _build_initial_state(dataset, query, debug_trace=debug_trace, as_of=as_of)
-    if experiment_context is not None:
-        initial_state["run_id"] = experiment_context.run_id
-    if controlled_web_facts:
-        initial_state["controlled_web_facts"] = list(controlled_web_facts)
-    if planner_updates:
-        initial_state["planner_plan"] = dict(planner_updates.get("planner_plan") or {})
-        initial_state["last_agent"] = "agent_planner"
-        initial_state["trace"] = list(planner_updates.get("trace") or [])
-    if owner_id:
-        initial_state["owner_id"] = owner_id
-    initial_state["index_fingerprint"] = collection_generation
-    initial_state["collection_generation"] = collection_generation
-    initial_state["model_fingerprint"] = model_fingerprint
-    started_at = time.perf_counter()
-    from agentfinx.core import experiment
 
+    started_at = time.perf_counter()
     try:
         with experiment.activate(experiment_context):
             final_state = _run_graph(
