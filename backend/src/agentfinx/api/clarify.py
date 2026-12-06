@@ -382,15 +382,24 @@ def clarify_question(
         # Complete an echoed rewrite only with the provider's declared spans.
         if (result.question == original and not last.clarification_question and not periods
                 and len(result.metric.kept) == 1 and not result.operation.kept
-                and all(not getattr(result, name).changed for name in CONTEXT_FIELDS)
+                and all(not getattr(result, name).changed for name in ("entity", "period", "scope"))
+                and all(_has_span(original, span, "operation") for span in result.operation.changed)
                 and all(len(getattr(result, name).kept) <= 1 for name in ("entity", "period", "scope"))):
             metric = result.metric.kept[0]
-            demonstrative = re.escape(metric.text) + r"\s+(?:đó|này)\s+(?:là\s+)?(?:bao nhiêu|gồm những gì)"
-            if re.search(demonstrative + r"(?:\s+(?:đồng|vnd|lần))?\s*[?!.]?\s*$", original, re.I):
+            operand_request = (
+                r"(?:hai|các|những)\s+(?:khoản(?: mục)?|số liệu|đại lượng|đầu vào)"
+                r"\s+(?:dùng|được dùng|sử dụng)\s+để\s+tính\s+" + re.escape(metric.text)
+                + r"\s+(?:đó|này)\s+(?:là\s+)?(?:bao nhiêu|gồm những gì)(?:\s+(?:đồng|vnd|lần))?\s*[?!.]?"
+            )
+            if re.fullmatch(operand_request, original, re.I):
                 spans = [span for name in ("metric", "entity", "period", "scope")
                          for span in getattr(result, name).kept]
                 if all(span.source_run_id == last.run_id and span.text.strip()
                        and span.text in last.effective_question for span in spans):
+                    # The complete surface request names its metric. Dropping an
+                    # invented operand annotation cannot change the user's text.
+                    changes = [s for s in result.metric.changed if _has_span(original, s, "metric")]
+                    result = result.model_copy(update={"metric": result.metric.model_copy(update={"changed": changes})})
                     missing = list(dict.fromkeys(span.text for span in spans if span.text not in original))
                     if missing:
                         result = result.model_copy(update={"question": f"Về {', '.join(missing)}, {original}"})

@@ -47,6 +47,11 @@ def test_echoed_named_metric_followup_retains_declared_entity_and_period():
                 "entity": {"kept": [{"source_run_id": "prior", "text": "công ty mẹ"}]}}
     actual = clarify_question(question, [turn], rewrite=fixed(response))
     assert actual.status == "resolved" and "công ty mẹ" in actual.question and "năm 2025" in actual.question
+    response["metric"]["changed"] = ["Các khoản", "một chỉ tiêu ngoài yêu cầu"]
+    response["operation"] = {"changed": ["dùng để tính"]}
+    actual = clarify_question(question, [turn], rewrite=fixed(response))
+    assert actual.status == "resolved" and actual.resolution["metric"]["changed"] == ["Các khoản"]
+    assert "ngoài yêu cầu" not in actual.question
     response["period"]["kept"][0]["text"] = "năm 2026"
     assert not clarify_question(question, [turn], rewrite=fixed(response)).can_continue
 
