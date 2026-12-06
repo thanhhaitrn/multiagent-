@@ -2675,7 +2675,7 @@ def fact_slot_score(slots: QuerySlots, meta: dict | None, doc: str = "") -> floa
     elif len(slots.value_type) > 1 and fact_value_type:
         score += 20.0 if fact_value_type in slots.value_type else -25.0
 
-    fact_aggregation = _fact_aggregation(meta, fact_text)
+    fact_aggregation = _fact_aggregation(meta, fact_text, slots)
     if slots.aggregation == "total":
         score += 45.0 if fact_aggregation == "total" else -30.0
     elif slots.aggregation == "component" and fact_aggregation == "total":
@@ -2684,7 +2684,7 @@ def fact_slot_score(slots: QuerySlots, meta: dict | None, doc: str = "") -> floa
     return score
 
 
-def _fact_aggregation(meta: dict, fact_text: str) -> str:
+def _fact_aggregation(meta: dict, fact_text: str, slots: QuerySlots) -> str:
     explicit = _ascii_text(meta.get("aggregation_level", ""))
     if explicit in {"total", "tong"}:
         return "total"
@@ -2697,6 +2697,15 @@ def _fact_aggregation(meta: dict, fact_text: str) -> str:
         return "total"
     if section_total_key(item_name):
         return "total"
+    # Older ledgers sometimes mark the literal balance-sheet section name
+    # as a component and omit section_key. Accept its exact label for a
+    # section lookup, unless a statement code identifies a different row.
+    if slots.section_key and meta.get("heading") in (None, "", TABLE_BS):
+        code = meta.get("item_code")
+        code_key = section_total_key("", table_scope=TABLE_BS, item_code=code) if code else ""
+        label = canonical_metric_slot(fact_metric_slot(meta, fact_text))
+        if label == canonical_metric_slot(slots.metric) and (not code or code_key == slots.section_key):
+            return "total"
     return "component" if parts else ""
 
 
@@ -2782,9 +2791,9 @@ def fact_matches_required_slots(
     if len(slots.value_type) > 1 and fact_value_type not in slots.value_type:
         return False
 
-    if slots.aggregation == "total" and _fact_aggregation(meta, fact_text) != "total":
+    if slots.aggregation == "total" and _fact_aggregation(meta, fact_text, slots) != "total":
         return False
-    if slots.aggregation == "component" and _fact_aggregation(meta, fact_text) == "total":
+    if slots.aggregation == "component" and _fact_aggregation(meta, fact_text, slots) == "total":
         return False
     return True
 

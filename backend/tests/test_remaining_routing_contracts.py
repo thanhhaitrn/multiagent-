@@ -1,7 +1,7 @@
 import pytest
 
 import agentfinx.agents.tools.tools as retrieval_tools
-from agentfinx.core.schemas.table_names import TABLE_NOTE
+from agentfinx.core.schemas.table_names import TABLE_BS, TABLE_NOTE
 from agentfinx.agents.tools.query_routing import (
     fact_matches_required_slots,
     fact_slot_score,
@@ -432,3 +432,12 @@ def test_contrastive_statement_semantics_reject_nearby_wrong_metric(
     assert fact_matches_required_slots(slots, correct)
     assert not fact_matches_required_slots(slots, wrong)
     assert fact_slot_score(slots, wrong) == -200.0
+
+
+def test_legacy_section_label_requires_the_right_statement_row():
+    slots = parse_query_slots("Tài sản ngắn hạn là bao nhiêu?")
+    legacy = {"metric_label": "Tài sản ngắn hạn", "aggregation_level": "component"}
+    assert fact_matches_required_slots(slots, {**legacy, "heading": TABLE_BS, "item_code": "100"})
+    assert not fact_matches_required_slots(slots, {**legacy, "heading": TABLE_BS, "item_code": "150"})
+    assert not fact_matches_required_slots(slots, {**legacy, "heading": TABLE_NOTE})
+    assert not fact_matches_required_slots(slots, {**legacy, "metric_label": "Tài sản ngắn hạn khác"})
