@@ -176,6 +176,7 @@ def import_job_out(job: Any) -> dict:
         "allow_cloud_parse": job.allow_cloud_parse,
         "dataset_id": job.dataset_id if job.status == "ready" else "",
         "session_attached": job.session_attached,
+        "session_attachment_failed": bool(job.session_attachment_error),
         "error_code": (job.error_code if known_error else "import_failed") if failed else "",
         "error_message": (
             IMPORT_ERROR_TEXT.get(job.error_code, GENERIC_IMPORT_ERROR) if failed else ""

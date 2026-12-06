@@ -685,8 +685,11 @@ def test_import_progress_runs_below_messages_and_survives_reload(stack, width, t
             page.screenshot(path=str(tmp_path / f"import-building-{width}.png"), animations="disabled")
 
             dataset_id = _build_dataset(job, None, None)
+            job = stack.service.store.update_job(job.model_copy(update={"status": "ready", "dataset_id": dataset_id}))
+            log.get_by_text("Đang gắn báo cáo vào cuộc trò chuyện…", exact=True).wait_for(timeout=10_000)
+            sync_api.expect(page.get_by_label("Câu hỏi", exact=True)).to_be_disabled()
             stack.service.dataset_attacher(owner, session["id"], dataset_id)
-            job = stack.service.store.update_job(job.model_copy(update={"status": "ready", "dataset_id": dataset_id,
+            job = stack.service.store.update_job(job.model_copy(update={
                 "session_attached": True, "billing_status": "confirmed", "confirmed_credits": "0"}))
             _wait_for_import(page, stack, timeout=10_000)
             assert log.locator(".step-spinner").count() == 0

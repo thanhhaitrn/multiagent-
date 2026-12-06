@@ -34,6 +34,7 @@ const RUN_POLL_MS = 1500;
 const NEWS_POLL_MS = 5000;
 const NEWS_POLL_LIMIT_MS = 11 * 60 * 1000;
 const IMPORT_POLL_MS = 2000;
+const ATTACHMENT_POLL_LIMIT_MS = 60_000;
 const NETWORK_RETRY_MS = 3000;
 const HEALTH_POLL_MS = 20000;
 const SEARCH_FIELDS = [
@@ -109,7 +110,7 @@ export default function ChatPage() {
   const [liveSteps, setLiveSteps] = useState<RunStep[]>([]);
   // Company news still being finished for this conversation (not blocking).
   const [newsPending, setNewsPending] = useState(false);
-  const [importJob, setImportJob] = useState<ImportJob | null>(null);
+  const [importJob, setImportJob] = useState<(ImportJob & { attaching: boolean }) | null>(null);
   const [sending, setSending] = useState(false);
   const [input, setInput] = useState("");
   const [datasetId, setDatasetId] = useState("");
@@ -502,6 +503,7 @@ export default function ChatPage() {
 
   async function followImport(jobId: string) {
     const gen = viewGen.current;
+    let attachmentDeadline = 0;
     importPoll.current = jobId;
     while (live(gen) && importPoll.current === jobId) {
       let job: ImportJob;
@@ -515,12 +517,21 @@ export default function ChatPage() {
         throw err;
       }
       if (!live(gen) || importPoll.current !== jobId) return;
-      setImportJob(job);
-      if (job.status === "ready" || job.status === "failed") {
-        importPoll.current = null;
+      // The index is ready before the worker finishes attaching it. Keep the
+      // composer closed until the session is refreshed or attachment fails.
+      let attaching = false;
+      if (job.status === "ready" && !job.session_attached && !job.session_attachment_failed) {
+        if (!attachmentDeadline) attachmentDeadline = Date.now() + ATTACHMENT_POLL_LIMIT_MS;
+        attaching = Date.now() < attachmentDeadline;
+      }
+      if (!attaching && (job.status === "ready" || job.status === "failed")) {
         if (job.status === "ready") await Promise.all([loadSessions(), loadDatasets()]);
+        if (!live(gen) || importPoll.current !== jobId) return;
+        setImportJob({ ...job, attaching });
+        importPoll.current = null;
         return;
       }
+      setImportJob({ ...job, attaching });
       await sleep(IMPORT_POLL_MS);
     }
   }
@@ -642,7 +653,7 @@ export default function ChatPage() {
   // to find one; a financial question there gets a "choose a report" card.
   const withoutReport = Boolean(active && !active.dataset_id);
   const processingImport = Boolean(active?.import_job_id && !active.dataset_id
-    && importJob?.status !== "ready" && importJob?.status !== "failed");
+    && (importJob?.attaching || (importJob?.status !== "ready" && importJob?.status !== "failed")));
   const awaitingImport = processingImport || (withoutReport && !discovery);
   const needsDataset = !active && !datasetId && !discovery;
   const composerDisabled = readOnly || awaitingImport;
@@ -693,7 +704,7 @@ export default function ChatPage() {
 
   const firstName = (user?.name || "").trim().split(/\s+/).pop();
   const showStart = !active;
-  const importActive = Boolean(importJob && importJob.status !== "ready" && importJob.status !== "failed");
+  const importActive = Boolean(importJob && (importJob.attaching || (importJob.status !== "ready" && importJob.status !== "failed")));
   const chatRows = items.map((item) => item.message ? (
     <MessageItem key={item.key} message={item.message} caption={item.caption} actions={actions} steps={item.steps} />
   ) : (
@@ -709,7 +720,7 @@ export default function ChatPage() {
     chatRows.splice(after < 0 ? chatRows.length : after, 0,
       <div key={`import-${importJob.job_id}`} className="row bot import-progress-row">
         <span className="row-mark" aria-hidden="true"><LogoMark size={22} /></span>
-        <div className="row-body"><ImportCard job={importJob} /></div>
+        <div className="row-body"><ImportCard job={importJob} attaching={importJob.attaching} /></div>
       </div>);
   }
 

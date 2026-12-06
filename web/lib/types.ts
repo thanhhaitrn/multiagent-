@@ -120,6 +120,7 @@ export type ImportJob = {
   allow_cloud_parse: boolean;
   dataset_id: string;
   session_attached: boolean;
+  session_attachment_failed?: boolean;
   error_code: string;
   error_message: string;
   target_session_id?: string;

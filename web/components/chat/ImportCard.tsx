@@ -22,7 +22,7 @@ function eventTime(at?: string) {
 }
 
 /** Worker status history only; billing remains independent of report readiness. */
-export default function ImportCard({ job }: { job: ImportJob }) {
+export default function ImportCard({ job, attaching }: { job: ImportJob; attaching: boolean }) {
   const active = job.status !== "ready" && job.status !== "failed";
   const [now, setNow] = useState(() => Date.now());
   const [showHistory, setShowHistory] = useState(false);
@@ -43,21 +43,21 @@ export default function ImportCard({ job }: { job: ImportJob }) {
   let note = "";
   if (job.status === "failed") {
     note = job.error_message || "Không xử lý được báo cáo này.";
-  } else if (job.status === "ready" && !job.session_attached) {
+  } else if (job.status === "ready" && !job.session_attached && !attaching) {
     note = "Báo cáo đã sẵn sàng nhưng chưa gắn được vào cuộc trò chuyện này; hãy chọn nó trong danh sách báo cáo.";
-  } else if (job.status === "ready" && job.billing_blocking) {
+  } else if (job.status === "ready" && job.session_attached && job.billing_blocking) {
     note = "Bạn đã có thể hỏi trên báo cáo này. Lần tải báo cáo tiếp theo sẽ mở khi chi phí được xác nhận.";
-  } else if (job.status === "ready") {
+  } else if (job.status === "ready" && job.session_attached) {
     note = "Bạn đã có thể đặt câu hỏi trên báo cáo này.";
   }
   return (
     <div className={`import-card import-progress${job.status === "failed" ? " failed" : ""}`} role="status" aria-live="polite">
       <div className="steps-head import-progress-head">
-        {active && <span className="step-spinner" aria-hidden="true" />}
-        <span className="import-title">{active ? "Đang chuẩn bị báo cáo…" : job.status === "ready" ? "Báo cáo đã sẵn sàng" : "Xử lý báo cáo chưa hoàn tất"}</span>
+        {(active || attaching) && <span className="step-spinner" aria-hidden="true" />}
+        <span className="import-title">{attaching ? "Đang gắn báo cáo vào cuộc trò chuyện…" : active ? "Đang chuẩn bị báo cáo…" : job.status === "ready" ? "Báo cáo đã sẵn sàng" : "Xử lý báo cáo chưa hoàn tất"}</span>
         {active && elapsed !== null && <span className="steps-elapsed">{elapsed < 60 ? `${elapsed} giây` : `${Math.floor(elapsed / 60)} phút ${elapsed % 60} giây`}</span>}
       </div>
-      <p className="import-processing">{PROCESSING_TEXT[job.status] || job.status}{pages}</p>
+      <p className="import-processing">{attaching ? "Đã lập chỉ mục" : PROCESSING_TEXT[job.status] || job.status}{pages}</p>
       <p className="import-origin">{job.origin === "cafef_discovery" ? "Báo cáo từ CafeF" : "Báo cáo tải lên"}</p>
       {!active && job.status === "ready" && <button type="button" className="steps-toggle" aria-expanded={showHistory}
         onClick={() => setShowHistory(!showHistory)}>
