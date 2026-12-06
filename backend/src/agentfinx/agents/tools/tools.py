@@ -1175,6 +1175,7 @@ def get_related_info(
     raw_intent = str(intent or raw_query).strip()
     canonical_intent = normalize_keyword_synonyms(raw_intent) or raw_intent
     requested_table = normalize_table_heading(table)
+    front_section_only = strict_table and requested_table == TABLE_REPORT_SECTION
     index_generation = _collection_generation(collection)
     # Value-lookup questions have many near-duplicate rows (same line item across
     # periods/value-types); widen the final cut so the right slot is not dropped.
@@ -1307,7 +1308,10 @@ def get_related_info(
         # fold; the slot-match reranker keeps the pool ranked.
         intent_text = canonical_intent
         if intent_text and _normalize_text(intent_text) != _normalize_text(canonical_query):
-            pairs = pairs + lexical.query(intent_text, table="", top_n=_CROSS_TABLE_TOP_N)
+            # A note mentioning a director or registered office may concern a
+            # subsidiary. Keep a front-section lookup in its requested scope.
+            intent_table = requested_table if front_section_only else ""
+            pairs = pairs + lexical.query(intent_text, table=intent_table, top_n=_CROSS_TABLE_TOP_N)
         lex_docs = [doc for doc, _meta in pairs]
         lex_metas = [meta for _doc, meta in pairs]
         docs, metas = _merge_docs_and_metas(docs, metas, lex_docs, lex_metas)
@@ -1330,7 +1334,7 @@ def get_related_info(
     # the per-borrower loan schedule) and (A) ranking questions that must compare
     # every row of a schedule. Gated so plain value lookups keep their tight pool.
     effective_limit = limit
-    if _needs_schedule(canonical_intent):
+    if not front_section_only and _needs_schedule(canonical_intent):
         try:
             # Rank first, then read the winning schedule off the top rows: the
             # heuristic item/value_type match disambiguates look-alikes that raw

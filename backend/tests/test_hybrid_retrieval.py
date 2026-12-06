@@ -139,6 +139,28 @@ class HybridGetRelatedInfoTest(unittest.TestCase):
         off = get_related_info("vay ngân hàng ngắn hạn", BS, col, cross_table=False)
         self.assertNotIn("12.345.678.901", off["context"])
 
+    def test_strict_front_section_keeps_intent_and_schedule_in_scope(self):
+        front = tools_module.TABLE_REPORT_SECTION
+        front_row = ("Hội đồng quản trị. Chủ tịch: Bà Minh.",
+                     {"heading": front, "item_name": "Hội đồng quản trị", "raw_value": "Chủ tịch: Bà Minh",
+                      "note_ref": "V.8", "source": "report.md#page=2"})
+        note_row = ("Danh sách thành viên hội đồng quản trị công ty con. Thù lao ban quản lý.",
+                    {"heading": NOTE, "item_name": "Thù lao hội đồng quản trị công ty con", "raw_value": "Thù lao",
+                     "note_ref": "V.8", "source": "report.md#page=25"})
+        collection = FakeStructuredCollection([front_row, note_row], [front_row])
+        intent = "Liệt kê danh sách thành viên hội đồng quản trị."
+        result = get_related_info("hội đồng quản trị", front, collection, strict_table=True,
+                                  intent=intent, structured_slots=False)
+        self.assertEqual({meta["heading"] for meta in result["metadatas"]}, {front})
+        self.assertIn("Bà Minh", result["context"])
+        self.assertNotIn({"heading": NOTE, "note_ref": "V.8"}, collection.get_calls)
+        # With the note table explicitly requested, retain the note schedule.
+        collection.dense_hits = [note_row]
+        result = get_related_info("thù lao", NOTE, collection, strict_table=True,
+                                  intent=intent, structured_slots=False)
+        self.assertIn("Thù lao", result["context"])
+        self.assertIn({"heading": NOTE, "note_ref": "V.8"}, collection.get_calls)
+
     def test_no_lexical_index_falls_back_to_dense(self):
         # A collection without .get cannot build a lexical index -> pure dense.
         class DenseOnly:
