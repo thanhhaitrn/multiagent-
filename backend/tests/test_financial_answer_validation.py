@@ -236,6 +236,22 @@ def test_hard_analysis_uses_at_least_one_linked_note_reference():
     assert "note_ref_coverage:linked_detail_required" not in with_note
 
 
+def test_note_parent_matches_each_explicit_attribution():
+    facts = [
+        {"item_name": "Doanh thu thuần", "status": "found"},
+        {"item_name": "Tài sản ngắn hạn (100 = 110 + 120)", "status": "found"},
+        {"item_name": "Doanh thu dịch vụ", "status": "found", "note_ref": "VI.1",
+         "evidence_role": "note_detail", "linked_parent_item": "Doanh thu thuần"},
+    ]
+    valid = "Theo Thuyết minh VI.1, trong doanh thu thuần có doanh thu dịch vụ."
+    invalid = "Theo Thuyết minh VI.1, trong tài sản ngắn hạn có giá trị 100 đồng."
+    args = {"payload": {"facts": facts}, "plan_context": {"difficulty_level": "hard"}}
+    assert "note_ref_coverage:mismatched_parent" in financial_answer_violations(valid + " " + invalid, **args)
+    assert "note_ref_coverage:mismatched_parent" not in financial_answer_violations(valid, **args)
+    wrong_ref = valid.replace("VI.1,", "VI.10,")
+    assert "note_ref_coverage:linked_detail_required" in financial_answer_violations(wrong_ref, **args)
+
+
 def test_main_balance_totals_cannot_be_reconstructed_from_incomplete_or_nested_parts():
     payload = _payload()
     payload["retrieval_facts"]["cashflow"]["facts"].extend(

@@ -3643,6 +3643,12 @@ def _quality_repair_guidance(violations: List[str]) -> str:
             "[note_ref], trong [khoản mục cha] có ...'; dùng để giải thích cơ cấu "
             "hoặc rủi ro, tuyệt đối không cộng vào số dòng cha"
         )
+    if "note_ref_coverage:mismatched_parent" in violations:
+        guidance.append(
+            "sửa từng câu gắn thuyết minh với sai khoản mục. Chỉ dùng đúng "
+            "cặp note_ref và linked_parent_item của cùng một fact. Với các dòng "
+            "còn lại, ghi tên bảng chính thực tế chứa số liệu"
+        )
     if "industry_comparison:missing_comparator_evidence" in violations:
         guidance.append(
             "bỏ kết luận so sánh với trung bình ngành khi bằng chứng chỉ có số liệu "
@@ -3741,7 +3747,9 @@ def _retry_synth_quality_once(
         "khía cạnh tương ứng. Bắt đầu trực tiếp bằng nội dung, không dùng câu "
         "dẫn như 'Dựa trên số liệu hiện có'. Khi "
         "có note_detail liên kết khoản mục đang dùng, diễn giải chọn lọc theo "
-        "quan hệ 'Theo Thuyết minh [note_ref], trong [khoản mục cha] có ...'; "
+        "quan hệ 'Theo Thuyết minh [note_ref], trong [khoản mục cha] có ...' "
+        "ở đúng khía cạnh dùng khoản mục cha đó. Chỉ lấy mã thuyết minh và "
+        "khoản mục cha của cùng một fact; các khía cạnh khác dẫn bảng riêng; "
         "không cộng cấu phần note vào khoản mục cha. Giữ các heading/aspect cần thiết"
         + (": " + ", ".join(required_aspects) if required_aspects else "")
         + ". Không thêm diagnostics hay tên violation vào answer. Chỉ xuất "

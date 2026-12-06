@@ -518,13 +518,37 @@ def _linked_note_ref_coverage_violations(
         return []
 
     normalized_answer = normalize_financial_text(answer)
-    for note_ref in note_refs:
-        if re.search(
-            rf"\bthuyet\s+minh\s+{re.escape(note_ref)}(?=\D|$)",
+    if not any(
+        re.search(rf"\bthuyet minh {re.escape(ref)}(?!\w|\.\d)", normalized_answer)
+        for ref in note_refs
+    ):
+        return ["note_ref_coverage:linked_detail_required"]
+
+    # Only reject a contradiction when the answer explicitly names a known
+    # statement line and the evidence links this note to a different line.
+    def line_name(value: str) -> str:
+        return normalize_financial_text(re.split(r"[|(]", str(value or ""), maxsplit=1)[0])
+
+    statement_lines = {
+        line_name(fact.get("item_name", ""))
+        for fact in facts if _fact_is_found(fact) and fact.get("evidence_role") != "note_detail"
+    }
+    for ref in note_refs:
+        parents = {
+            line_name(fact.get("linked_parent_item") or fact.get("item_name", ""))
+            for fact in facts if _fact_is_found(fact)
+            and normalize_financial_text(fact.get("note_ref", "")) == ref
+        }
+        for match in re.finditer(
+            rf"\bthuyet minh {re.escape(ref)}\s*,\s*trong\s+(?:khoan muc\s+)?([^,:;.!?]{{2,100}}?)\s+(?:co|gom|bao gom)\b",
             normalized_answer,
         ):
-            return []
-    return ["note_ref_coverage:linked_detail_required"]
+            parent = line_name(match.group(1))
+            if parent in statement_lines and not any(
+                name == parent or name.startswith(parent + " ") for name in parents
+            ):
+                return ["note_ref_coverage:mismatched_parent"]
+    return []
 
 
 def _cashflow_claim_segments(clause: str) -> list[tuple[str, str]]:
