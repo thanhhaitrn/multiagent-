@@ -18,6 +18,7 @@ from pydantic import ValidationError
 from langchain_core.exceptions import OutputParserException
 
 from agentfinx.core.config.time_references import time_reference_spans
+from agentfinx.core.schemas.financial_validation import normalize_financial_text
 from agentfinx.core.schemas.chat_context import (CONTEXT_CONTRACT_VERSION, CONTEXT_FIELDS,
                                   ContextResolution, ContextTurn, FieldResolution, ReportContext, InheritedSpan)
 
@@ -30,6 +31,13 @@ UNIT_WORDS = frozenset(
 )
 _NUMBER_TOKEN = re.compile(r"(?<![\d.,])[-+−]?\(?\d+(?:[.,]\d+)*\)?%?")
 _WORD = re.compile(r"\w+", re.UNICODE)
+_OPERAND_REQUEST = re.compile(
+    r"(?:hai|các|những)\s+(?:khoản(?: mục)?|số liệu|đại lượng|đầu vào)"
+    r"\s+(?:dùng|được dùng|sử dụng)\s+để\s+tính\s+"
+    r"(?P<metric>[\s\S]+?)"
+    r"\s+(?:đó|này)\s+(?:là\s+)?(?:bao nhiêu|gồm những gì)(?:\s+(?:đồng|vnd|lần))?\s*[?!.]?",
+    re.I,
+)
 
 
 def _is_confirmation_reply(text: str) -> bool:
@@ -263,6 +271,53 @@ def resolution_violations(question: str, history: list[ContextTurn], result: Con
     return list(dict.fromkeys(errors))
 
 
+def _bound_operand_question(question: str, last: ContextTurn,
+                            report: ReportContext | None) -> ContextResolution | None:
+    """Bind an explicitly named ratio to the last question's sole entity and report period."""
+    request = _OPERAND_REQUEST.fullmatch(question)
+    snapshot = last.snapshot
+    if not (request and report and report.company and report.period_label()
+            and not last.legacy and not last.clarification_question and not snapshot.get("truncated")
+            and snapshot.get("company") == report.company):
+        return None
+    prior = last.effective_question
+    metric = request["metric"]
+    period = report.period_label()
+    named_ratio = re.fullmatch(
+        r"(?:(?:hệ số|t[ỷỉ] số|t[ỷỉ] suất|biên|vòng quay|t[ỷỉ] lệ)\s+[^\W\d_]+"
+        r"(?:\s+[^\W\d_]+){0,12}|ROA|ROE|EPS)", metric, re.I,
+    )
+    # A shortened prefix such as "hệ số thanh toán" can refer to more than
+    # one ratio. Bind only a complete, uniquely mentioned name.
+    mention = re.escape(metric) + r"(?=\s*(?:[,.;:!?]|$)|\s+(?:của|năm|và|trong|tại|theo|là|với)\b)"
+    if (not named_ratio or len(re.findall(r"(?<!\w)" + mention, prior, re.I)) != 1 or period not in prior
+            or _number_tokens(prior) != _number_tokens(period)
+            or any(t not in period for t in time_reference_spans(prior))):
+        return None
+
+    # The snapshot contains normalized intent hints, not safe text to copy.
+    # Require one entity and map it back to the actual words of the prior user.
+    entities = {normalize_financial_text(slots.get("entity"))
+                for row in snapshot.get("requirements", [])
+                for slots in (row.get("parsed_query_slots", {}), *row.get("operands", []))
+                if slots.get("entity")}
+    if len(entities) != 1:
+        return None
+    entity_key = entities.pop()
+    words = list(_WORD.finditer(prior))
+    length = len(entity_key.split())
+    spans = [prior[a.start():b.end()] for a, b in zip(words, words[length-1:])]
+    entity = next((text for text in spans if normalize_financial_text(text) == entity_key), "")
+    if not entity:
+        return None
+
+    def inherited(text: str) -> FieldResolution:
+        return FieldResolution(kept=[InheritedSpan(source_run_id=last.run_id, text=text)])
+
+    return ContextResolution(status="resolved", question=f"Về {entity} {period}, {question}",
+                             metric=inherited(metric), entity=inherited(entity), period=inherited(period))
+
+
 def _provider_schema() -> dict:
     """Make every object field explicit for providers' strict JSON schemas."""
     schema = ContextResolution.model_json_schema()
@@ -348,6 +403,9 @@ def clarify_question(
         return Clarification(original, "skipped", "no_history")
     common = {"history_run_ids": tuple(t.run_id for t in turns),
               "legacy_run_ids": tuple(t.run_id for t in turns if t.legacy)}
+    bound = _bound_operand_question(original, turns[-1], report_context)
+    if bound is not None and not resolution_violations(original, turns, bound, report_context):
+        return Clarification(bound.question, "resolved", "resolved", resolution=bound.model_dump(), **common)
     try:
         raw = (rewrite(original, turns) if rewrite is not None else
                _default_rewriter(original, turns, report_context=report_context))
@@ -386,12 +444,8 @@ def clarify_question(
                 and all(_has_span(original, span, "operation") for span in result.operation.changed)
                 and all(len(getattr(result, name).kept) <= 1 for name in ("entity", "period", "scope"))):
             metric = result.metric.kept[0]
-            operand_request = (
-                r"(?:hai|các|những)\s+(?:khoản(?: mục)?|số liệu|đại lượng|đầu vào)"
-                r"\s+(?:dùng|được dùng|sử dụng)\s+để\s+tính\s+" + re.escape(metric.text)
-                + r"\s+(?:đó|này)\s+(?:là\s+)?(?:bao nhiêu|gồm những gì)(?:\s+(?:đồng|vnd|lần))?\s*[?!.]?"
-            )
-            if re.fullmatch(operand_request, original, re.I):
+            request = _OPERAND_REQUEST.fullmatch(original)
+            if request and request["metric"].casefold() == metric.text.casefold():
                 spans = [span for name in ("metric", "entity", "period", "scope")
                          for span in getattr(result, name).kept]
                 if all(span.source_run_id == last.run_id and span.text.strip()

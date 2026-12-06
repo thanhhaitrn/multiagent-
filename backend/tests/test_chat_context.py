@@ -56,6 +56,37 @@ def test_echoed_named_metric_followup_retains_declared_entity_and_period():
     assert not clarify_question(question, [turn], rewrite=fixed(response)).can_continue
 
 
+def test_named_operands_bind_unique_report_period_and_verbatim_entity_without_model():
+    metric = "vòng quay hàng tồn kho"
+    question = f"Hai khoản dùng để tính {metric} đó là bao nhiêu đồng?"
+    report = ReportContext(company="Công ty Mẫu", fiscal_year=2024)
+    turn = ContextTurn(run_id="prior", effective_question=f"Đánh giá sinh lời và {metric} của công ty mẹ Mẫu năm 2024.",
+                       snapshot={"company": report.company, "requirements": [
+                           {"parsed_query_slots": {"entity": "cong ty me mau"}}]})
+    def unexpected(*args):
+        pytest.fail("A unique verbatim binding should not call the model")
+    result = clarify_question(question, [turn], report_context=report, rewrite=unexpected)
+    assert result.question == f"Về công ty mẹ Mẫu năm 2024, {question}"
+    for name, text in (("entity", "công ty mẹ Mẫu"), ("period", "năm 2024"), ("metric", metric)):
+        assert result.resolution[name]["kept"] == [{"source_run_id": "prior", "text": text}]
+    for other in (
+        turn.model_copy(update={"effective_question": turn.effective_question.replace(metric, metric + " bình quân")}),
+        turn.model_copy(update={"effective_question": turn.effective_question + f" Và {metric}?"}),
+        turn.model_copy(update={"effective_question": turn.effective_question + " So với năm trước?"}),
+        turn.model_copy(update={"effective_question": turn.effective_question + " So với 2023?"}),
+        turn.model_copy(update={"effective_question": "Nợ phải trả của công ty mẹ Mẫu năm 2024?"}),
+        turn.model_copy(update={"clarification_question": "Bạn muốn xem công ty nào?"}),
+        turn.model_copy(update={"snapshot": {**turn.snapshot, "truncated": True}}),
+        turn.model_copy(update={"snapshot": {**turn.snapshot, "company": "Doanh nghiệp khác"}}),
+        turn.model_copy(update={"snapshot": {**turn.snapshot, "requirements": [
+            {"parsed_query_slots": {"entity": "cong ty me mau"}, "operands": [{"entity": "cong ty con"}]}]}}),
+    ):
+        model_reply = {"status": "needs_clarification", "metric": {}, "period": {},
+                       "clarification_question": "Bạn hỏi kỳ và công ty nào?"}
+        assert clarify_question(question, [other], report_context=report,
+                                rewrite=fixed(model_reply)).status == "needs_clarification"
+
+
 def test_equity_opening_followup_is_resolved():
     result = clarify_question(FOLLOWUP, HISTORY, rewrite=fixed(resolved()))
     assert result.can_continue and result.rewritten and result.question == EFFECTIVE
