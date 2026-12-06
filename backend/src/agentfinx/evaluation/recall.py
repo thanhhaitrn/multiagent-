@@ -874,6 +874,61 @@ def aggregate_factual_rows(
     }
 
 
+def answer_value_recall(
+    records: Iterable[dict[str, Any]],
+    predictions: Iterable[dict[str, Any]],
+) -> dict[str, Any]:
+    """Count contract values that the final answer states exactly.
+
+    The retrieval gate above re-runs retrieval with the raw question, so it
+    bypasses the planner and the synthesis step. This end-to-end companion
+    reads the saved answers: a fact counts only when its full value appears in
+    the answer text. A rounded value ("156,5 tỷ") counts as a miss, so the
+    figure is a lower bound. It is reported next to the gate, never folded
+    into it.
+    """
+
+    answers = {}
+    for prediction in predictions or []:
+        if isinstance(prediction, dict) and prediction.get("id") is not None:
+            answers[int(prediction["id"])] = str(prediction.get("answer", "") or "")
+    rows = []
+    for record in records:
+        record_id = int(record["id"])
+        expected = expected_facts_for_record(record)[0]
+        answer = answers.get(record_id)
+        stated = _values_in_text(answer) if answer is not None else set()
+        missing = [
+            str(fact.get("value", ""))
+            for fact in expected
+            if normalize_value(fact.get("value", "")) not in stated
+        ]
+        rows.append(
+            {
+                "id": record_id,
+                "answer_present": answer is not None,
+                "expected_n": len(expected),
+                "stated_n": len(expected) - len(missing),
+                "missing_values": missing,
+            }
+        )
+    expected_n = sum(row["expected_n"] for row in rows)
+    stated_n = sum(row["stated_n"] for row in rows)
+    return {
+        "name": "answer_value_recall",
+        "role": "reported_end_to_end_lower_bound",
+        "stated_facts_n": stated_n,
+        "expected_facts_n": expected_n,
+        "recall": round(stated_n / expected_n, 6) if expected_n else None,
+        "records_n": len(rows),
+        "records_fully_stated_n": sum(
+            1 for row in rows if row["expected_n"] and not row["missing_values"]
+        ),
+        "records_without_answer_n": sum(1 for row in rows if not row["answer_present"]),
+        "rows": rows,
+    }
+
+
 def evaluate_factual_recall(
     records: Iterable[dict[str, Any]],
     *,
@@ -1066,6 +1121,12 @@ def main(argv=None) -> int:
             sum(row["recall"] for row in gate_rows) / len(gate_rows), 6
         ) if gate_rows else None,
     }
+    answer_check = None
+    if args.predictions_file:
+        answer_check = answer_value_recall(records, report.get("predictions", []))
+        summary["answer_value_recall"] = {
+            key: value for key, value in answer_check.items() if key != "rows"
+        }
     print("SUMMARY " + json.dumps(summary, ensure_ascii=False), flush=True)
     if args.json_out:
         from agentfinx.ingestion.pipeline import PARSER_CONTRACT_VERSION
@@ -1157,6 +1218,11 @@ def main(argv=None) -> int:
                 "metadata": metadata,
                 "summary": summary,
                 "rows": rows,
+                **(
+                    {"answer_value_rows": answer_check["rows"]}
+                    if answer_check is not None
+                    else {}
+                ),
             },
             args.json_out,
         )

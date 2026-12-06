@@ -203,6 +203,63 @@ def _has_directional_conflict(requirement: Any, fact_text: Any) -> bool:
     )
 
 
+_LENDING_MARKERS = ("phai thu ve cho vay", "lai cho vay", "cho vay")
+
+
+def _meaning_axes(value: Any) -> dict[str, set[str]]:
+    """Return every value of each meaning axis the text names.
+
+    Unlike ``_directional_signature`` a text may name both values of one
+    axis ("phải thu và phải trả"), so each axis maps to a set.
+    """
+
+    text = _ascii(value)
+    axes: dict[str, set[str]] = {}
+
+    def add(axis: str, name: str) -> None:
+        axes.setdefault(axis, set()).add(name)
+
+    if any(marker in text for marker in _LENDING_MARKERS):
+        add("loan_direction", "lending")
+    remainder = text
+    for marker in _LENDING_MARKERS:
+        remainder = remainder.replace(marker, " ")
+    if re.search(r"\bvay\b", remainder):
+        add("loan_direction", "borrowing")
+    if "phai thu" in text:
+        add("balance_direction", "receivable")
+    if "phai tra" in text:
+        add("balance_direction", "payable")
+    if "ngan han" in text:
+        add("term", "short")
+    if "dai han" in text:
+        add("term", "long")
+    if "doanh thu" in text:
+        add("measure", "revenue")
+    if "loi nhuan" in text:
+        add("measure", "profit")
+    if "gia von" in text or "chi phi" in text:
+        add("measure", "cost")
+    return axes
+
+
+def requirement_contradicts_text(requirement: Any, text: Any) -> list[str]:
+    """Return the axes on which the requirement names a value the text excludes.
+
+    An axis counts only when the text names it. "vay ngắn hạn" excludes
+    "phải thu về cho vay ngắn hạn" (borrowing, not lending), while a text
+    that is silent on loans excludes neither.
+    """
+
+    required = _meaning_axes(requirement)
+    named = _meaning_axes(text)
+    return sorted(
+        axis
+        for axis, values in required.items()
+        if named.get(axis) and not values <= named[axis]
+    )
+
+
 def _strip_requirement_noise(text: str) -> str:
     cleaned = _collapse(text).strip(" .;,-:")
     if not cleaned:
@@ -258,7 +315,9 @@ def normalize_requirement_text(value: Any, table: str = "") -> str:
     for keyword in _keyword_candidates(table):
         if text == keyword:
             return keyword
-        if keyword in text or text in keyword:
+        if (keyword in text or text in keyword) and not requirement_contradicts_text(
+            keyword, text
+        ):
             candidates.append(keyword)
 
     candidates = _dedupe_keep_order(candidates)
@@ -300,7 +359,11 @@ def extract_financial_statement_keywords(
 
     matches = []
     for keyword in _keyword_candidates(table):
-        if keyword and (keyword in text or text in keyword):
+        if (
+            keyword
+            and (keyword in text or text in keyword)
+            and not requirement_contradicts_text(keyword, text)
+        ):
             matches.append(keyword)
 
     matches = _dedupe_keep_order(matches)

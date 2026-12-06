@@ -26,8 +26,15 @@ from agentfinx.core.schemas.requirements import (
     REQUIREMENT_EXHAUSTIVE_ABSENT,
     REQUIREMENT_MATCHED,
     REQUIREMENT_UNMATCHED_TOPK,
+    requirement_contradicts_text,
     requirement_name_matches_fact,
     requirement_evidence_state,
+)
+from agentfinx.agents.line_item_matcher import (
+    DIRECT_LINE_ITEM_CALCULATION_PATTERNS,
+    DIRECT_LINE_ITEM_EVALUATIVE_PATTERNS,
+    contains_intent,
+    normalize_line_item_text,
 )
 from agentfinx.core.schemas.web_evidence import WebEvidence, WebEvidenceRequest
 from agentfinx.core.schemas.table_names import (
@@ -258,6 +265,86 @@ def _parsed_query_slots_payload(query: str) -> dict[str, Any]:
     return _ledger_json_value(asdict(parse_query_slots(str(query or ""))))
 
 
+_LOOKUP_GUARD_ANALYTIC_PATTERNS = (
+    *DIRECT_LINE_ITEM_EVALUATIVE_PATTERNS,
+    *DIRECT_LINE_ITEM_CALCULATION_PATTERNS,
+    r"\bphân tích\b",
+    r"\bphan tich\b",
+    r"\bcơ cấu\b",
+    r"\bco cau\b",
+    r"\bnguyên nhân\b",
+    r"\bnguyen nhan\b",
+    r"\bdự báo\b",
+    r"\bdu bao\b",
+    r"\bvì sao\b",
+    r"\bvi sao\b",
+    r"\btại sao\b",
+    r"\btai sao\b",
+    r"\bảnh hưởng\b",
+    r"\banh huong\b",
+    r"\bý nghĩa\b",
+    r"\by nghia\b",
+    r"\bbiến động\b",
+    r"\bbien dong\b",
+)
+
+
+_LOOKUP_PHRASE_TAIL = re.compile(
+    r"\s+(?:là|bằng|đạt)?\s*(?:bao nhiêu|là gì|là bao nhiêu)\b.*$",
+    flags=re.IGNORECASE,
+)
+_LOOKUP_PHRASE_PERIOD = re.compile(
+    r"\b(?:cuối kỳ|đầu kỳ|cuối năm|đầu năm|trong năm hiện tại|năm hiện tại|"
+    r"năm trước|năm nay|kỳ này|tại ngày [\d/]+|năm \d{4}|quý [ivx\d]+)\b",
+    flags=re.IGNORECASE,
+)
+
+
+def _question_lookup_phrase(question: str) -> str:
+    """Return the line-item phrase of "<item> <period> là bao nhiêu?"."""
+
+    text = " ".join(str(question or "").replace("?", " ").split())
+    text = _LOOKUP_PHRASE_TAIL.sub("", text)
+    text = _LOOKUP_PHRASE_PERIOD.sub(" ", text)
+    return " ".join(text.split()).strip(" .,;:").lower()
+
+
+def _lookup_requirement_guard(requirement: str, user_query: str) -> dict[str, Any]:
+    """Keep a single-metric lookup on the line item the question names.
+
+    The planner may only choose requirements from a fixed keyword list, so a
+    line the list lacks is replaced by its nearest neighbour: "phải trả dài
+    hạn khác" became "phải thu dài hạn khác" and "vay ngắn hạn" became "phải
+    thu về cho vay ngắn hạn". When the question is a direct lookup and the
+    requirement names a direction, term or measure the question excludes,
+    retrieve with the question's own metric instead. Analytical questions are
+    left alone because their operands legitimately differ from the question.
+    """
+
+    question = str(user_query or "").strip()
+    requirement = str(requirement or "").strip()
+    if not question or not requirement:
+        return {}
+    if contains_intent(
+        normalize_line_item_text(question), _LOOKUP_GUARD_ANALYTIC_PATTERNS
+    ):
+        return {}
+    slots = parse_query_slots(question)
+    if slots.operation != "lookup" or slots.operands:
+        return {}
+    metric = str(slots.metric or "").strip() or _question_lookup_phrase(question)
+    if not metric:
+        return {}
+    axes = requirement_contradicts_text(requirement, question)
+    if not axes or requirement_contradicts_text(metric, question):
+        return {}
+    return {
+        "original_requirement": requirement,
+        "question_metric": metric,
+        "contradicted_axes": axes,
+    }
+
+
 def _route_candidates_payload(
     query: str,
     *,
@@ -320,6 +407,7 @@ def _retrieval_ledger_entry(
     retry_query: str,
     cache_hit: bool,
     facts: list[dict],
+    requirement_guard: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     candidates = _route_candidates_payload(
         route_query,
@@ -346,7 +434,7 @@ def _retrieval_ledger_entry(
     if route_metadata.get("route_reason") not in ("", None):
         selected_route["reason"] = route_metadata["route_reason"]
 
-    return {
+    entry = {
         "kind": "retrieval_requirement",
         "requirement": requirement,
         "table": table,
@@ -371,6 +459,9 @@ def _retrieval_ledger_entry(
         "cache_hit": bool(cache_hit),
         "selected_facts": _selected_facts_payload(facts),
     }
+    if requirement_guard:
+        entry["requirement_guard"] = _ledger_json_value(requirement_guard)
+    return entry
 
 
 def _merge_evidence_ledger(
@@ -2271,6 +2362,7 @@ def _execute_table_evidence_chain(
     ).strip()
     retrieval_intent = str(spec.get("retrieval_intent", "") or "").strip()
     matching_query = str(spec.get("matching_query", "") or "").strip()
+    requirement_guard = dict(spec.get("requirement_guard", {}) or {})
     cache_key = str(spec.get("cache_key", "") or "").strip()
     retrieval_limit = int(spec.get("retrieval_limit", EVIDENCE_FACTS_LIMIT) or 0)
     chain = _EvidenceChainResult()
@@ -2409,7 +2501,9 @@ def _execute_table_evidence_chain(
             )
             if premise_scoped
             else ""
-        ) or targeted_retry_query(query or search_query)
+        ) or targeted_retry_query(
+            (matching_query if requirement_guard else query) or search_query
+        )
         retry_intent = (
             retry_query
             if premise_scoped
@@ -2553,6 +2647,7 @@ def _execute_table_evidence_chain(
             retry_query=retry_query,
             cache_hit=cache_hit,
             facts=facts,
+            requirement_guard=requirement_guard,
         )
     )
     routed_facts = _annotate_facts_for_route(
@@ -2976,6 +3071,18 @@ def build_evidence_pack(state: dict, *, web_provider: Any = None) -> dict:
                 else str(state.get("user_query", "") or "").strip()
             )
             matching_query = query or canonical_query or search_query
+            requirement_guard = (
+                {}
+                if operand_scoped or premise_scoped
+                else _lookup_requirement_guard(
+                    query, str(state.get("user_query", "") or "")
+                )
+            )
+            if requirement_guard:
+                # Keep ``query`` as the bookkeeping key the agent asked for, but
+                # search with the question and judge matches by its metric.
+                search_query = retrieval_intent
+                matching_query = requirement_guard["question_metric"]
             cache_key = evidence_cache_key(
                 dataset_id=str(state.get("dataset_id", "") or ""),
                 table=table,
@@ -3010,6 +3117,7 @@ def build_evidence_pack(state: dict, *, web_provider: Any = None) -> dict:
                     "semantic_requirement": semantic_requirement,
                     "retrieval_intent": retrieval_intent,
                     "matching_query": matching_query,
+                    "requirement_guard": requirement_guard,
                     "cache_key": cache_key,
                     "cached_result": (
                         existing_cache.get(cache_key)

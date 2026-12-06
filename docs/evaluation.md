@@ -5,6 +5,12 @@
 - **Cổng chất lượng duy nhất** là factual recall xác định:
   `deterministic_factual_recall >= 0.95` trên hợp đồng fact đã duyệt. Mỗi fact có `entity`,
   `metric`, `period`, `value`, `unit`, `reference`, nên kết quả không phụ thuộc LLM judge.
+- **Cổng recall chỉ đo truy xuất.** Lệnh `recall` gọi lại bước truy xuất bằng nguyên câu
+  hỏi, nên bỏ qua planner và bước tổng hợp. Khi có `--predictions-file`, lệnh báo thêm
+  `answer_value_recall`: số giá trị trong hợp đồng xuất hiện nguyên văn trong câu trả lời đã
+  lưu. Giá trị làm tròn ("156,5 tỷ") bị tính là thiếu, nên đây là cận dưới. Chỉ số này được
+  báo cáo cạnh cổng, không thay ngưỡng 0.95. Từ ngày 07/12/2026, mọi bảng kết quả ghi cả hai
+  số. Lượt `v1.1-kiemtra` đạt 24/24 ở cổng truy xuất nhưng 19/24 ở mức câu trả lời.
 - **RAGAS chỉ để chẩn đoán:**
   - judge free-tier nhiễu khoảng ±0.1;
   - không dùng chênh lệch RAGAS mean làm cổng.
