@@ -140,3 +140,66 @@ def test_answer_value_recall_counts_only_exact_values_in_answer():
     assert result["records_fully_stated_n"] == 1
     assert result["records_without_answer_n"] == 1
     assert result["rows"][1]["missing_values"] == ["10.481.414.367"]
+
+
+def test_text_rows_sharing_a_label_are_a_list_not_a_conflict():
+    from agentfinx.core.schemas.requirements import (
+        REQUIREMENT_AMBIGUOUS,
+        REQUIREMENT_MATCHED,
+        requirement_evidence_state,
+    )
+
+    def row(value, kind):
+        return {
+            "table": "PHẦN ĐẦU BÁO CÁO TÀI CHÍNH",
+            "company": "VNM",
+            "item_name": "Ban Điều hành: | Vai trò nhân sự",
+            "row_label": "Vai trò nhân sự",
+            "column_label": "Vai trò nhân sự",
+            "metric_label": "tổng giám đốc",
+            "value_kind": kind,
+            "value": value,
+            "parsed_value": value,
+            "status": "found",
+            "block_id": "front-atom-000023",
+        }
+
+    people = [
+        row("Bà Mai Kiều Liên: Tổng Giám đốc", "text"),
+        row("Ông Lê Thành Liêm: Giám đốc Điều hành Tài chính", "text"),
+    ]
+    assert requirement_evidence_state("tổng giám đốc", people) == REQUIREMENT_MATCHED
+    # Two different numbers for one numeric cell remain a conflict.
+    numbers = [row("100", "number"), row("200", "number")]
+    assert requirement_evidence_state("tổng giám đốc", numbers) == REQUIREMENT_AMBIGUOUS
+
+
+def test_in_year_change_of_a_balance_keeps_balance_sheet_positions():
+    from agentfinx.agents.tools.query_routing import (
+        _stock_change_basis_compatible,
+        parse_query_slots,
+    )
+
+    equity = parse_query_slots("Vốn chủ sở hữu giảm bao nhiêu VND trong năm 2025?")
+    assert equity.reporting_basis == "full_period"
+    bs_row = {"heading": "BẢNG CÂN ĐỐI KẾ TOÁN", "period_label": "31/12/2025 VND"}
+    assert _stock_change_basis_compatible(equity, bs_row)
+    # A flow metric outside the balance sheet keeps the guard.
+    revenue = parse_query_slots("Doanh thu năm 2025 tăng bao nhiêu so với năm 2024?")
+    note_balance = {"heading": "THUYẾT MINH BÁO CÁO TÀI CHÍNH", "period_label": "31/12/2025"}
+    assert not _stock_change_basis_compatible(revenue, note_balance)
+
+
+def test_text_fact_value_counts_for_matching_but_numbers_do_not():
+    from agentfinx.core.schemas.requirements import requirement_name_matches_fact
+
+    chair = {
+        "table": "PHẦN ĐẦU BÁO CÁO TÀI CHÍNH",
+        "item_name": "Hội đồng Quản trị: | Vai trò nhân sự",
+        "row_label": "Vai trò nhân sự",
+        "value_kind": "text",
+        "value": "Ông Nguyễn Hạnh Phúc: Chủ tịch",
+    }
+    assert requirement_name_matches_fact("chủ tịch hội đồng quản trị", chair)
+    number = dict(chair, value_kind="number", value="Chủ tịch")
+    assert not requirement_name_matches_fact("chủ tịch hội đồng quản trị", number)

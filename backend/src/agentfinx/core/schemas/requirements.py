@@ -142,7 +142,22 @@ def _fact_semantic_text(fact: dict) -> str:
             "section_path",
             "evidence_text",
         )
-    )
+    ) + _text_value_surface(fact)
+
+
+def _text_value_surface(fact: dict) -> str:
+    """A text fact's value is part of what it is about.
+
+    Front-matter rows carry generic labels ("Vai trò nhân sự") and put the
+    role in the value ("Ông Nguyễn Hạnh Phúc: Chủ tịch"), so a requirement
+    for "chủ tịch hội đồng quản trị" could never match on labels alone.
+    Numeric values stay out: digits must not count as label tokens.
+    """
+
+    if _collapse(fact.get("value_kind", "")) != "text":
+        return ""
+    value = str(fact.get("value", "") or fact.get("parsed_value", "") or "")
+    return f" {value}" if value.strip() else ""
 
 
 def _directional_signature(value: Any) -> dict[str, str]:
@@ -449,7 +464,17 @@ def requirement_name_matches_fact(requirement: Any, fact: dict, *, table: str = 
             and has_required_slots
             and fact_matches_required_slots(slots, typed_meta, fact_text)
         )
-        if has_typed_metadata and has_required_slots and not typed_slots_match:
+        # A text fact with generic labels ("Vai trò nhân sự") carries its
+        # meaning in the value, which typed slots do not read. Let it fall
+        # through to the lexical check over labels plus value instead of
+        # vetoing it here; numeric facts keep the typed veto.
+        text_fact = _collapse(fact.get("value_kind", "")) == "text"
+        if (
+            has_typed_metadata
+            and has_required_slots
+            and not typed_slots_match
+            and not text_fact
+        ):
             return False
         # Comparison wording contains operation/period tokens that are not part
         # of a row label.  Once a typed metric and every explicit temporal slot
@@ -893,6 +918,12 @@ def _canonical_fact_value(fact: dict) -> str:
 def _matching_typed_facts_conflict(facts: Iterable[dict]) -> bool:
     values_by_slot: dict[tuple[str, ...], set[str]] = {}
     for fact in facts:
+        # Text rows that share a label are list entries, not rival values for
+        # one cell: the front matter lists every executive under "Vai trò nhân
+        # sự". Treating them as a conflict made "Ai là Tổng Giám đốc?" ambiguous
+        # although the evidence named her. Numeric cells keep the check.
+        if _collapse(fact.get("value_kind", "")) == "text":
+            continue
         identity = _typed_slot_identity(fact)
         if identity is None:
             continue

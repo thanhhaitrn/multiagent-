@@ -405,6 +405,45 @@ def fact_reporting_basis(meta: dict | None, doc: str = "") -> str:
     return ""
 
 
+_FLOW_METRIC_MARKERS = (
+    "doanh thu",
+    "chi phi",
+    "loi nhuan",
+    "gia von",
+    "thu nhap",
+    "tien thu",
+    "tien chi",
+    "luu chuyen",
+)
+_CHANGE_OPERATIONS = {"delta", "percent_change", "compare"}
+
+
+def _stock_change_basis_compatible(slots: "QuerySlots", meta: dict | None) -> bool:
+    """A change "trong năm" of a balance is closing minus opening position.
+
+    "Vốn chủ sở hữu giảm bao nhiêu trong năm 2025?" parses as a full-period
+    basis, which used to reject every balance-sheet row as point-in-time and
+    left the question unanswerable. Balance-sheet rows are always positions,
+    and a change of a non-flow metric is read from two positions. A flow
+    metric (revenue, cost, profit, cash flow) keeps the guard, so a revenue
+    comparison still cannot bind to an accrued-interest balance.
+    """
+
+    if str(getattr(slots, "reporting_basis", "") or "") != "full_period":
+        return False
+    meta = meta if isinstance(meta, dict) else {}
+    heading = _ascii_text(meta.get("heading", "") or meta.get("table", ""))
+    if heading == _ascii_text(TABLE_BS):
+        return True
+    if str(getattr(slots, "operation", "") or "") not in _CHANGE_OPERATIONS:
+        return False
+    metric = f" {_ascii_text(getattr(slots, 'metric', '') or '')} "
+    return bool(metric.strip()) and not any(
+        f" {marker} " in metric or metric.strip().startswith(marker)
+        for marker in _FLOW_METRIC_MARKERS
+    )
+
+
 def reporting_basis_compatible(requested: str, actual: str) -> bool:
     requested_text = str(requested or "").strip()
     actual_text = str(actual or "").strip()
@@ -2663,6 +2702,10 @@ def fact_slot_score(slots: QuerySlots, meta: dict | None, doc: str = "") -> floa
             score += (
                 70.0
                 if reporting_basis_compatible(slots.reporting_basis, actual_basis)
+                or (
+                    actual_basis == "point_in_time"
+                    and _stock_change_basis_compatible(slots, meta)
+                )
                 else -120.0
             )
 
@@ -2776,9 +2819,12 @@ def fact_matches_required_slots(
         return False
     if slots.reporting_basis:
         actual_basis = fact_reporting_basis(meta, doc)
-        if actual_basis and not reporting_basis_compatible(
-            slots.reporting_basis,
-            actual_basis,
+        if actual_basis and not (
+            reporting_basis_compatible(slots.reporting_basis, actual_basis)
+            or (
+                actual_basis == "point_in_time"
+                and _stock_change_basis_compatible(slots, meta)
+            )
         ):
             return False
 
