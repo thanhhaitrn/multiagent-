@@ -66,6 +66,15 @@ Planner → Router → build_evidence ─┤                                    
   SQLite (fact có kiểu) và Qdrant.
 - **Agent phân tích** gọi tool truy xuất; **Synth** tổng hợp đúng một câu trả lời Markdown, không
   nhãn vận chuyển kiểu `=== FINAL ANSWER ===`.
+- **report_fallback** (sau Synth, trước END): nếu câu trả lời cuối là từ chối hoàn toàn, tức là nói
+  thiếu dữ liệu và không nêu số liệu nào, thì hệ thống thử thêm một lần RAG chỉ trên báo cáo:
+  - lấy top-10 đoạn của chỉ mục báo cáo, không rerank, và gọi model một lần với đúng prompt của cấu
+    hình A trong `evaluation/security/baseline.py`, không có bài báo;
+  - không bao giờ đọc nội dung web hay tin tức;
+  - nếu lần thử này cũng từ chối, lỗi hoặc trả về rỗng thì giữ nguyên câu từ chối;
+  - câu trả lời thay thế mang `answer_mode = report_rag_fallback`, còn câu từ chối cũ và các đoạn đã
+    dùng được lưu trong `synth_decision.report_fallback`;
+  - tắt bằng `REPORT_FALLBACK=0`.
 - **Hợp đồng runtime:**
   - thuyết minh lấy tối đa `NOTE_FACTS_LIMIT=12` fact (24 cho câu dạng danh sách);
   - báo cáo chính lấy 10 (16 cho danh sách);

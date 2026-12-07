@@ -613,6 +613,7 @@ def run_predictions(
                 ),
                 "tokens": _total_tokens_from_summary(run_summary),
                 "synth_status": str(synth_decision.get("status", "") or "").strip(),
+                "answer_mode": str(synth_decision.get("answer_mode", "") or "synth"),
                 **gold_atom_contract_for_record(record),
             }
             predictions.append(prediction)

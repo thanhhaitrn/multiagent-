@@ -280,6 +280,8 @@ def serialize_run_result(
         "final_answer": answer or formatted_answer,
         "formatted_answer": formatted_answer,
         "synth_status": str(synth_decision.get("status", "") or "").strip(),
+        "answer_mode": str(synth_decision.get("answer_mode", "") or "synth"),
+        "report_fallback": synth_decision.get("report_fallback") or None,
         "answer": answer,
         "missing": synth_decision.get("missing", []) or [],
         "errors": errors,

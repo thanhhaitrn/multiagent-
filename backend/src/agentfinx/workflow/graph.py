@@ -9,6 +9,7 @@ from langgraph.graph import END, StateGraph
 from agentfinx.agents.agent_registry import ANALYSIS_AGENT_ORDER
 from agentfinx.workflow.live_steps import track, track_analysis
 from agentfinx.workflow.conditions import make_should_continue, should_synthesize_after_collect, synth_route
+from agentfinx.workflow.report_fallback import report_fallback_node
 from agentfinx.workflow.nodes import (
     agent_cashflow_analysis_node,
     agent_efficiency_node,
@@ -163,6 +164,8 @@ def build_workflow(services: WorkflowServices | None = None, *, entry: str = "ag
     workflow.add_node("join_web", track("join_web", _bind_services(join_web_node, services, inject_web_runner=True)))
     workflow.add_node("collect_analysis", _bind_services(collect_analysis_results_node, services))
     workflow.add_node("agent_synth", track("agent_synth", _bind_services(agent_synth_node, services)))
+    # A final full refusal gets one report-only RAG attempt (no web/news content).
+    workflow.add_node("report_fallback", track("report_fallback", _bind_services(report_fallback_node, services)))
 
     for agent_name in ANALYSIS_AGENT_ORDER:
         agent_node, tool_name, tool_node, finalize_name, finalize_node = ANALYSIS_NODES[agent_name]
@@ -214,8 +217,9 @@ def build_workflow(services: WorkflowServices | None = None, *, entry: str = "ag
     workflow.add_conditional_edges(
         "agent_synth",
         synth_route,
-        {"followup": "agent_router", "end": END},
+        {"followup": "agent_router", "end": "report_fallback"},
     )
+    workflow.add_edge("report_fallback", END)
     return workflow
 
 
