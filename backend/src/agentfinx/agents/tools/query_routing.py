@@ -423,18 +423,17 @@ def _stock_change_basis_compatible(slots: "QuerySlots", meta: dict | None) -> bo
 
     "Vốn chủ sở hữu giảm bao nhiêu trong năm 2025?" parses as a full-period
     basis, which used to reject every balance-sheet row as point-in-time and
-    left the question unanswerable. Balance-sheet rows are always positions,
-    and a change of a non-flow metric is read from two positions. A flow
-    metric (revenue, cost, profit, cash flow) keeps the guard, so a revenue
-    comparison still cannot bind to an accrued-interest balance.
+    left the question unanswerable. A change of a non-flow metric is read
+    from two positions. A flow metric (revenue, cost, profit, cash flow)
+    keeps the guard, so a revenue comparison still cannot bind to an
+    accrued-interest balance.
     """
 
     if str(getattr(slots, "reporting_basis", "") or "") != "full_period":
         return False
-    meta = meta if isinstance(meta, dict) else {}
-    heading = _ascii_text(meta.get("heading", "") or meta.get("table", ""))
-    if heading == _ascii_text(TABLE_BS):
-        return True
+    # Only a change question reads two positions. "Thuế phải nộp phát sinh và
+    # đã nộp trong năm" asks for the year's movement; letting balance rows in
+    # there crowded the movement rows out (dev pass 2, VNM 158).
     if str(getattr(slots, "operation", "") or "") not in _CHANGE_OPERATIONS:
         return False
     metric = f" {_ascii_text(getattr(slots, 'metric', '') or '')} "
