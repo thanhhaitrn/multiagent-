@@ -248,3 +248,23 @@ def test_question_fallback_is_adopted_only_when_it_matches(monkeypatch):
     assert ev._question_fallback_retrieval(state, {}, object(), requirement_state="matched", **kwargs) == {}
     evaluative = {"user_query": "Đánh giá vốn chủ sở hữu năm 2025"}
     assert ev._question_fallback_retrieval(evaluative, {}, object(), requirement_state="unmatched_topk", **kwargs) == {}
+
+
+def test_matched_lookup_requirements_feed_the_false_missing_check():
+    from agentfinx.agents.synth_runner import _matched_evidence_requirements
+
+    state = {
+        "evidence_ledger": {
+            "entries": [
+                {"kind": "retrieval_requirement", "requirement": "tỷ lệ sở hữu",
+                 "requirement_state": {"after_retry": "matched"}},
+                {"kind": "retrieval_requirement", "requirement": "hàng tồn kho",
+                 "requirement_state": {"after_retry": "unmatched_topk"}},
+                {"kind": "calculation", "requirement": "x"},
+                {"kind": "retrieval_requirement", "requirement": "tỷ lệ sở hữu",
+                 "requirement_state": {"after_retry": "matched"}},
+            ]
+        }
+    }
+    assert _matched_evidence_requirements(state) == ["tỷ lệ sở hữu"]
+    assert _matched_evidence_requirements({}) == []

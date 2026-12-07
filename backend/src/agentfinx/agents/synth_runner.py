@@ -3459,13 +3459,36 @@ def _facts_matching_requirement(
     return matches
 
 
+def _matched_evidence_requirements(state: dict) -> List[str]:
+    """Evidence-stage requirements whose retrieval closed as ``matched``.
+
+    A direct lookup is answered without analysis agents, so their output
+    requirements are empty and a refusal of a matched lookup ("Không có số liệu
+    về tỷ lệ sở hữu ..." while the 68,94% row was in the evidence) went unseen.
+    """
+
+    entries = (dict(state.get("evidence_ledger", {}) or {})).get("entries", []) or []
+    return _dedupe_keep_order(
+        str(entry.get("requirement", "") or "").strip()
+        for entry in entries
+        if isinstance(entry, dict)
+        and entry.get("kind") == "retrieval_requirement"
+        and str(
+            (entry.get("requirement_state") or {}).get("after_retry", "") or ""
+        ).strip()
+        == REQUIREMENT_MATCHED
+        and str(entry.get("requirement", "") or "").strip()
+    )
+
+
 def _fact_ledger_contract_violations(
     decision: Dict[str, Any],
     worker_results_payload: Dict[str, Any],
+    evidence_requirements: List[str] | None = None,
 ) -> Dict[str, List[dict]]:
     """Find metrics called missing even though a matching found fact exists."""
 
-    analysis_requirements = []
+    analysis_requirements = list(evidence_requirements or [])
     for payload in _analysis_outputs_payload(worker_results_payload).values():
         if not isinstance(payload, dict):
             continue
@@ -3596,6 +3619,7 @@ def _collect_synth_quality_violations(
         for requirement in _fact_ledger_contract_violations(
             decision,
             worker_results_payload,
+            _matched_evidence_requirements(state),
         )
     )
     violations.extend(
@@ -3670,6 +3694,13 @@ def _quality_repair_guidance(violations: List[str]) -> str:
             "viết Tóm tắt đánh giá chỉ bằng nhận định định tính; chuyển mọi KPI, "
             "số tiền, tỷ lệ, công thức và nguồn xuống section khía cạnh tương ứng; "
             "được giữ năm/quý để nêu bối cảnh"
+        )
+    if any(item.startswith("fact_ledger:false_missing:") for item in violations):
+        guidance.append(
+            "bản trước báo thiếu dữ liệu cho khoản mục đã có fact khớp trong "
+            "worker_results_json; đọc lại fact đó (item, kỳ, đơn vị, trang) và trả "
+            "lời bằng nó kèm nguồn nếu nó trả lời đúng câu hỏi; chỉ giữ ý thiếu dữ "
+            "liệu khi nêu được lý do cụ thể fact đó không khớp câu hỏi"
         )
     if "boilerplate_evidence_lead_in" in violations:
         guidance.append(
