@@ -309,6 +309,116 @@ def _question_lookup_phrase(question: str) -> str:
     return " ".join(text.split()).strip(" .,;:").lower()
 
 
+_FALLBACK_EVALUATIVE_PATTERNS = (
+    *DIRECT_LINE_ITEM_EVALUATIVE_PATTERNS,
+    r"\bphân tích\b",
+    r"\bphan tich\b",
+    r"\bnguyên nhân\b",
+    r"\bnguyen nhan\b",
+    r"\bdự báo\b",
+    r"\bdu bao\b",
+    r"\bvì sao\b",
+    r"\bvi sao\b",
+    r"\btại sao\b",
+    r"\btai sao\b",
+    r"\bảnh hưởng\b",
+    r"\banh huong\b",
+    r"\bý nghĩa\b",
+    r"\by nghia\b",
+)
+
+
+def _question_fallback_retrieval(
+    state: dict,
+    worker_plan: dict,
+    collection: Any,
+    *,
+    table: str,
+    matching_query: str,
+    search_query: str,
+    semantic_requirement: str,
+    premise_scoped: bool,
+    retrieval_limit: int,
+    requirement_state: str,
+    cache_facts: list[dict],
+) -> dict[str, Any]:
+    """Retry an unmatched requirement once with the user's own question.
+
+    The planner's requirement text can miss a row that the question itself
+    finds (the recall gate retrieves with the raw question and found 24/24
+    APEC facts while the pipeline answered 19/24). The retrieved rows must
+    still match the requirement, and the result is adopted only when it turns
+    the requirement into ``matched``; otherwise nothing changes. This trades
+    one extra local retrieval for fewer refusals without loosening matching.
+    """
+
+    question = str(state.get("user_query", "") or "").strip()
+    if (
+        requirement_state != REQUIREMENT_UNMATCHED_TOPK
+        or premise_scoped
+        or not question
+        or " ".join(question.lower().split())
+        == " ".join(str(search_query or "").lower().split())
+        # An evaluative question ("đánh giá/phân tích ...") is too broad to
+        # retrieve a specific row, and would add an LLM rerank per miss.
+        or contains_intent(
+            normalize_line_item_text(question), _FALLBACK_EVALUATIVE_PATTERNS
+        )
+    ):
+        return {}
+    raw = get_related_info(
+        query=question,
+        table=table,
+        collection=collection,
+        strict_table=(table in {TABLE_NOTE, TABLE_REPORT_SECTION}),
+        limit=retrieval_limit,
+        intent=question,
+        structured_slots=True,
+    )
+    found_before = [
+        fact
+        for fact in cache_facts or []
+        if isinstance(fact, dict)
+        and str(fact.get("status", FACT_STATUS_FOUND) or FACT_STATUS_FOUND).strip().lower()
+        == FACT_STATUS_FOUND
+    ]
+    merged = filter_facts_for_query(
+        dedupe_facts(
+            [
+                *found_before,
+                *result_to_facts(
+                    raw,
+                    table=table,
+                    query=matching_query,
+                    limit=retrieval_limit,
+                    semantic_requirement=semantic_requirement,
+                ),
+            ]
+        ),
+        table=table,
+        query=matching_query,
+        source=str(raw.get("source", "") or ""),
+        semantic_requirement=semantic_requirement,
+    )
+    limited = _limit_evidence_facts_for_table(
+        table,
+        merged,
+        state=state,
+        worker_plan=worker_plan,
+    )
+    new_state = requirement_evidence_state(matching_query, limited, table=table)
+    outcome: dict[str, Any] = {
+        "performed": True,
+        "query": question,
+        "adopted": new_state == REQUIREMENT_MATCHED,
+        "state_after": new_state,
+    }
+    if outcome["adopted"]:
+        outcome["cache_facts"] = merged
+        outcome["facts"] = limited
+    return outcome
+
+
 def _lookup_requirement_guard(requirement: str, user_query: str) -> dict[str, Any]:
     """Keep a single-metric lookup on the line item the question names.
 
@@ -408,6 +518,7 @@ def _retrieval_ledger_entry(
     cache_hit: bool,
     facts: list[dict],
     requirement_guard: dict[str, Any] | None = None,
+    question_fallback: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     candidates = _route_candidates_payload(
         route_query,
@@ -461,6 +572,8 @@ def _retrieval_ledger_entry(
     }
     if requirement_guard:
         entry["requirement_guard"] = _ledger_json_value(requirement_guard)
+    if question_fallback:
+        entry["question_fallback"] = _ledger_json_value(question_fallback)
     return entry
 
 
@@ -2631,6 +2744,46 @@ def _execute_table_evidence_chain(
             )
         )
 
+    question_fallback = _question_fallback_retrieval(
+        state,
+        worker_plan,
+        collection,
+        table=table,
+        matching_query=matching_query,
+        search_query=search_query,
+        semantic_requirement=semantic_requirement,
+        premise_scoped=premise_scoped,
+        retrieval_limit=retrieval_limit,
+        requirement_state=requirement_state,
+        cache_facts=cache_facts,
+    )
+    if question_fallback.get("adopted"):
+        cache_facts = question_fallback.pop("cache_facts")
+        facts = question_fallback.pop("facts")
+        requirement_state = REQUIREMENT_MATCHED
+        result = dict(result or {})
+        result["facts"] = cache_facts
+        result["retrieval_status"] = requirement_state
+        result["question_fallback_performed"] = True
+        chain.cache_updates[cache_key] = result
+    if question_fallback.get("performed"):
+        chain.retrieval_calls += 1
+        question_fallback.pop("cache_facts", None)
+        question_fallback.pop("facts", None)
+        chain.trace.append(
+            make_log(
+                state,
+                "evidence_tool:question_fallback_done",
+                tool="get_related_info",
+                scope="question_fallback",
+                table=table,
+                cache_id=_cache_log_id(cache_key),
+                retrieval_status=requirement_state,
+                adopted=bool(question_fallback.get("adopted")),
+                facts_n=len(facts),
+            )
+        )
+
     chain.ledger_entries.append(
         _retrieval_ledger_entry(
             requirement=query,
@@ -2648,6 +2801,7 @@ def _execute_table_evidence_chain(
             cache_hit=cache_hit,
             facts=facts,
             requirement_guard=requirement_guard,
+            question_fallback=question_fallback,
         )
     )
     routed_facts = _annotate_facts_for_route(

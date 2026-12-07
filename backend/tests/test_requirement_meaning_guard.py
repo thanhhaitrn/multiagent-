@@ -203,3 +203,48 @@ def test_text_fact_value_counts_for_matching_but_numbers_do_not():
     assert requirement_name_matches_fact("chủ tịch hội đồng quản trị", chair)
     number = dict(chair, value_kind="number", value="Chủ tịch")
     assert not requirement_name_matches_fact("chủ tịch hội đồng quản trị", number)
+
+
+def _bs_fact(item, value, period_label):
+    return {
+        "table": "BẢNG CÂN ĐỐI KẾ TOÁN",
+        "item_name": f"{item} | {period_label}",
+        "row_label": item,
+        "column_label": period_label,
+        "period_label": period_label,
+        "value": value,
+        "status": "found",
+        "fact_id": f"{item}-{period_label}",
+    }
+
+
+def test_question_fallback_is_adopted_only_when_it_matches(monkeypatch):
+    import agentfinx.workflow.evidence as ev
+
+    rows = [_bs_fact("Tổng vốn chủ sở hữu", "29.264.932.288.220", "31/12/2025 VND")]
+    calls = []
+    monkeypatch.setattr(ev, "get_related_info", lambda **kw: calls.append(kw) or {"source": "s"})
+    monkeypatch.setattr(ev, "result_to_facts", lambda raw, **kw: list(rows))
+    kwargs = dict(
+        table="BẢNG CÂN ĐỐI KẾ TOÁN",
+        matching_query="vốn chủ sở hữu",
+        search_query="vốn chủ sở hữu",
+        semantic_requirement="",
+        premise_scoped=False,
+        retrieval_limit=12,
+        cache_facts=[],
+    )
+    state = {"user_query": "Vốn chủ sở hữu cuối năm 2025 là bao nhiêu?"}
+    out = ev._question_fallback_retrieval(state, {}, object(), requirement_state="unmatched_topk", **kwargs)
+    assert out["performed"] and out["adopted"]
+    assert calls[0]["query"] == state["user_query"]
+
+    # A question row that does not match the requirement is not adopted.
+    rows[:] = [_bs_fact("Hàng tồn kho", "1", "31/12/2025 VND")]
+    out = ev._question_fallback_retrieval(state, {}, object(), requirement_state="unmatched_topk", **kwargs)
+    assert out["performed"] and not out["adopted"] and "facts" not in out
+
+    # Matched requirements and evaluative questions do not trigger it.
+    assert ev._question_fallback_retrieval(state, {}, object(), requirement_state="matched", **kwargs) == {}
+    evaluative = {"user_query": "Đánh giá vốn chủ sở hữu năm 2025"}
+    assert ev._question_fallback_retrieval(evaluative, {}, object(), requirement_state="unmatched_topk", **kwargs) == {}
